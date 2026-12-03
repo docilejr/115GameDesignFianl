@@ -1,0 +1,41 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "KWGhostSight.generated.h"
+
+class AAIController;
+class ACharacter;
+class APlayerController;
+struct FSceneViewProjectionData;
+
+namespace KWGhostView
+{
+    bool IntersectsFrame(const FSceneViewProjectionData& View, const FBox& MeshBox);
+
+    struct FObservation
+    {
+        bool Update(bool bVisible, float DeltaSeconds);
+        float HiddenSeconds = 0.f;
+    };
+}
+
+UCLASS()
+class UKWGhostSight : public UActorComponent
+{
+    GENERATED_BODY()
+
+public:
+    UKWGhostSight();
+    void ObserveFrom(APlayerController* Player);
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType,
+        FActorComponentTickFunction* ThisTickFunction) override;
+
+private:
+    bool CanSeeMesh(const ACharacter& Ghost, APlayerController& Player) const;
+
+    TWeakObjectPtr<APlayerController> Observer;
+    TWeakObjectPtr<AAIController> LastController;
+    KWGhostView::FObservation Observation;
+    bool bRemovedOldTimer = false;
+};

@@ -1,0 +1,31 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class AKWPlayerController;
+class SButton;
+enum class EKWScreen : uint8;
+
+class SKWOverlay : public SCompoundWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SKWOverlay) {}
+        SLATE_ARGUMENT(TWeakObjectPtr<AKWPlayerController>, Owner)
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments& Args);
+    void Show(EKWScreen Screen);
+    TSharedPtr<SWidget> GetPrimaryFocus() const;
+    virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
+    virtual FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+
+private:
+    TSharedRef<SWidget> BuildMenu(EKWScreen Screen);
+    TSharedRef<SWidget> BuildPrompt();
+    FReply OnPrimary();
+    FReply OnRestart();
+
+    TWeakObjectPtr<AKWPlayerController> Owner;
+    TSharedPtr<SButton> Primary;
+};
