@@ -8,7 +8,7 @@ class ACharacter;
 class SKWOverlay;
 class UKWFuseInteraction;
 
-enum class EKWScreen : uint8 { Title, Playing, Paused, Caught, Restarting };
+enum class EKWScreen : uint8 { Title, Playing, Paused, Caught, Escaped, Restarting };
 
 UCLASS()
 class AKWPlayerController : public APlayerController
@@ -20,6 +20,8 @@ public:
 
     void PlayOrResume();
     void RestartLevelFromMenu();
+    UFUNCTION(BlueprintCallable, Category = "Objectives")
+    void PlayerEscaped();
     void TogglePauseMenu();
     float GetMasterVolume() const;
     void ChangeMasterVolume(float Value);

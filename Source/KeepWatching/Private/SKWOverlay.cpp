@@ -86,7 +86,7 @@ FReply SKWOverlay::OnPrimary()
 {
     if (Owner.IsValid())
     {
-        if (Owner->GetScreen() == EKWScreen::Caught)
+        if (Owner->GetScreen() == EKWScreen::Caught || Owner->GetScreen() == EKWScreen::Escaped)
         {
             Owner->RestartLevelFromMenu();
         }
@@ -111,11 +111,13 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
 {
     const bool bTitle = Screen == EKWScreen::Title;
     const bool bCaught = Screen == EKWScreen::Caught;
+    const bool bEscaped = Screen == EKWScreen::Escaped;
     const FText Restart = LOCTEXT("Restart", "重新開始");
     const FText Heading = bTitle ? LOCTEXT("School", "校舍") :
-        (bCaught ? LOCTEXT("Caught", "你被抓住了") : LOCTEXT("Pause", "遊戲暫停"));
+        bCaught ? LOCTEXT("Caught", "你被抓住了") :
+        bEscaped ? LOCTEXT("Escaped", "逃離成功") : LOCTEXT("Pause", "遊戲暫停");
     const FText Action = bTitle ? LOCTEXT("Start", "開始遊戲") :
-        (bCaught ? Restart : LOCTEXT("Resume", "繼續遊戲"));
+        ((bCaught || bEscaped) ? Restart : LOCTEXT("Resume", "繼續遊戲"));
 
     TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox)
         + SVerticalBox::Slot().AutoHeight()
@@ -214,8 +216,24 @@ TSharedRef<SWidget> SKWOverlay::BuildPrompt()
                     + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
                     [
                         SNew(STextBlock).Font(UIFont(15)).ColorAndOpacity(Paper)
-                        .Text_Lambda([this] { return Owner.IsValid() && Owner->GetInteraction().HasPrompt()
-                            ? LOCTEXT("Hold", "長按修復配電箱") : LOCTEXT("Repaired", "配電箱已修復"); })
+                        .Text_Lambda([this]
+                        {
+                            if (!Owner.IsValid())
+                            {
+                                return FText::GetEmpty();
+                            }
+                            const UKWFuseInteraction& Repair = Owner->GetInteraction();
+                            if (Repair.HasPrompt())
+                            {
+                                return LOCTEXT("Hold", "長按修復配電箱");
+                            }
+                            if (Repair.HasRestoredPower())
+                            {
+                                return LOCTEXT("PowerRestored", "電力已恢復，返回大廳出口");
+                            }
+                            return FText::Format(LOCTEXT("RepairedCount", "配電箱已修復 {0}/{1}"),
+                                FText::AsNumber(Repair.GetRepairedCount()), FText::AsNumber(Repair.RequiredBoxes));
+                        })
                     ]
                 ]
                 + SVerticalBox::Slot().AutoHeight()

@@ -4,6 +4,8 @@
 #include "Engine/GameInstance.h"
 #include "KWGameInstance.generated.h"
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FKWPowerRestored);
+
 UCLASS()
 class UKWGameInstance : public UGameInstance
 {
@@ -13,6 +15,9 @@ public:
     virtual void Init() override;
     virtual void Shutdown() override;
     virtual AGameModeBase* CreateGameModeForURL(FURL InURL) override;
+
+    UPROPERTY(BlueprintAssignable, Category = "Objectives")
+    FKWPowerRestored OnPowerRestored;
 
     float GetVolume() const { return Volume; }
     void SetVolume(float Value);

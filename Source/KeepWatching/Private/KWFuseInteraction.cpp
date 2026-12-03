@@ -1,4 +1,5 @@
 #include "KWFuseInteraction.h"
+#include "KWGameInstance.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -77,9 +78,17 @@ void UKWFuseInteraction::Update(APlayerController& Player, float DeltaSeconds)
         Progress = FMath::Min(1.f, Progress + DeltaSeconds / RepairSeconds);
         if (Progress >= 1.f)
         {
-            FeedbackSeconds = 1.25f;
             Held.Reset();
             Focus.Reset();
+            ++RepairedCount;
+            FeedbackSeconds = HasRestoredPower() ? 4.f : 1.25f;
+            if (RepairedCount == RequiredBoxes)
+            {
+                if (UKWGameInstance* Game = Player.GetGameInstance<UKWGameInstance>())
+                {
+                    Game->OnPowerRestored.Broadcast();
+                }
+            }
         }
     }
 }
