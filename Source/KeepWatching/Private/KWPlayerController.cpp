@@ -174,7 +174,7 @@ void AKWPlayerController::PlayerCaught()
 
 void AKWPlayerController::RestartLevelFromMenu()
 {
-    if (Screen != EKWScreen::Paused && Screen != EKWScreen::Caught)
+    if (Screen != EKWScreen::Paused && Screen != EKWScreen::Caught && Screen != EKWScreen::Escaped)
     {
         return;
     }
@@ -184,6 +184,14 @@ void AKWPlayerController::RestartLevelFromMenu()
     SetPause(false);
     const FName Map(*UGameplayStatics::GetCurrentLevelName(this, true));
     UGameplayStatics::OpenLevel(this, Map);
+}
+
+void AKWPlayerController::PlayerEscaped()
+{
+    if (Overlay.IsValid() && Screen == EKWScreen::Playing && Interaction->HasRestoredPower())
+    {
+        SetScreen(EKWScreen::Escaped);
+    }
 }
 
 void AKWPlayerController::BeginInteract()

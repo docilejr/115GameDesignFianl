@@ -19,6 +19,9 @@ public:
     bool HasPrompt() const { return Focus.IsValid(); }
     bool HasFeedback() const { return FeedbackSeconds > 0.f; }
     float GetProgress() const;
+    int32 GetRepairedCount() const { return RepairedCount; }
+    bool HasRestoredPower() const { return RepairedCount >= RequiredBoxes; }
+    static constexpr int32 RequiredBoxes = 3;
 
 private:
     AActor* FindTarget(APlayerController& Player) const;
@@ -26,6 +29,7 @@ private:
     TWeakObjectPtr<AActor> Focus;
     TWeakObjectPtr<AActor> Held;
     TMap<TWeakObjectPtr<AActor>, float> ProgressByBox;
+    int32 RepairedCount = 0;
     float FeedbackSeconds = 0.f;
     bool bPawnOwnsHold = false;
 };
