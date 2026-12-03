@@ -1,0 +1,218 @@
+#include "KWPlayerController.h"
+#include "KWFuseInteraction.h"
+#include "KWGameInstance.h"
+#include "KWGhostSight.h"
+#include "SKWOverlay.h"
+#include "Components/InputComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/HUD.h"
+#include "Kismet/GameplayStatics.h"
+#include "UObject/ConstructorHelpers.h"
+#include "UObject/UnrealType.h"
+
+AKWPlayerController::AKWPlayerController()
+{
+    Interaction = CreateDefaultSubobject<UKWFuseInteraction>(TEXT("FuseInteraction"));
+    static ConstructorHelpers::FClassFinder<ACharacter> Ghost(TEXT("/Game/GhostAI/BP_GhostCharacter"));
+    GhostClass = Ghost.Class;
+}
+
+void AKWPlayerController::SetupInputComponent()
+{
+    Super::SetupInputComponent();
+    InputComponent->BindAction("KWPause", IE_Pressed, this, &AKWPlayerController::TogglePauseMenu).bExecuteWhenPaused = true;
+    // A pawn with the repair Blueprint must still receive its raw E press and release.
+    InputComponent->BindAction("KWInteract", IE_Pressed, this, &AKWPlayerController::BeginInteract).bConsumeInput = false;
+    InputComponent->BindAction("KWInteract", IE_Released, this, &AKWPlayerController::EndInteract).bConsumeInput = false;
+}
+
+void AKWPlayerController::BeginPlay()
+{
+    Super::BeginPlay();
+    TryInitialize();
+}
+
+void AKWPlayerController::TryInitialize()
+{
+    ULocalPlayer* Local = GetLocalPlayer();
+    if (Overlay.IsValid() || !Local || !Local->ViewportClient || !Local->ViewportClient->Viewport)
+    {
+        return;
+    }
+
+    UKWGameInstance* Game = GetGameInstance<UKWGameInstance>();
+    if (!ensure(Game))
+    {
+        return;
+    }
+
+    SpawnHandle = GetWorld()->AddOnActorSpawnedHandler(
+        FOnActorSpawned::FDelegate::CreateUObject(this, &AKWPlayerController::RegisterGhost));
+    for (TActorIterator<ACharacter> It(GetWorld(), GhostClass); It; ++It)
+    {
+        RegisterGhost(*It);
+    }
+
+    SAssignNew(Overlay, SKWOverlay).Owner(this);
+    Local->ViewportClient->AddViewportWidgetContent(Overlay.ToSharedRef(), 100);
+    Game->ApplyVolume(GetWorld());
+    SetScreen(Game->bRestarting ? EKWScreen::Playing : EKWScreen::Title);
+    Game->bRestarting = false;
+}
+
+void AKWPlayerController::PlayerTick(float DeltaTime)
+{
+    Super::PlayerTick(DeltaTime);
+    if (!Overlay.IsValid())
+    {
+        TryInitialize(); // A local player or viewport may arrive after BeginPlay in PIE.
+    }
+    if (Overlay.IsValid() && Screen == EKWScreen::Playing)
+    {
+        Interaction->Update(*this, DeltaTime);
+    }
+}
+
+void AKWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (SpawnHandle.IsValid())
+    {
+        GetWorld()->RemoveOnActorSpawnedHandler(SpawnHandle);
+    }
+    if (Overlay.IsValid())
+    {
+        if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
+        {
+            Viewport->RemoveViewportWidgetContent(Overlay.ToSharedRef());
+        }
+        Overlay.Reset();
+        SaveMasterVolume();
+    }
+    Super::EndPlay(Reason);
+}
+
+void AKWPlayerController::RegisterGhost(AActor* Actor)
+{
+    if (!Actor || !GhostClass || !Actor->IsA(GhostClass))
+    {
+        return;
+    }
+    UKWGhostSight* Sight = Actor->FindComponentByClass<UKWGhostSight>();
+    if (!Sight)
+    {
+        Sight = NewObject<UKWGhostSight>(Actor);
+        Sight->RegisterComponent();
+    }
+    Sight->ObserveFrom(this);
+
+    // The existing ghost broadcasts this parameterless Blueprint dispatcher on contact.
+    if (auto* Caught = FindField<UMulticastDelegateProperty>(Actor->GetClass(), TEXT("OnPlayerCaught")))
+    {
+        FScriptDelegate Callback;
+        Callback.BindUFunction(this, GET_FUNCTION_NAME_CHECKED(AKWPlayerController, PlayerCaught));
+        Caught->AddDelegate(Callback, Actor, Caught->ContainerPtrToValuePtr<void>(Actor));
+    }
+}
+
+void AKWPlayerController::SetScreen(EKWScreen NewScreen)
+{
+    Screen = NewScreen;
+    const bool bPlaying = Screen == EKWScreen::Playing;
+    if (!bPlaying)
+    {
+        Interaction->LeaveGameplay();
+    }
+    SetPause(!bPlaying);
+    FlushPressedKeys();
+    bShowMouseCursor = !bPlaying;
+    if (AHUD* HUD = GetHUD())
+    {
+        HUD->bShowHUD = bPlaying;
+    }
+    Overlay->Show(Screen);
+    if (bPlaying)
+    {
+        SetInputMode(FInputModeGameOnly());
+        SaveMasterVolume();
+    }
+    else
+    {
+        FInputModeUIOnly Mode;
+        Mode.SetWidgetToFocus(Overlay->GetPrimaryFocus());
+        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+        SetInputMode(Mode);
+    }
+}
+
+void AKWPlayerController::TogglePauseMenu()
+{
+    if (Overlay.IsValid() && (Screen == EKWScreen::Playing || Screen == EKWScreen::Paused))
+    {
+        SetScreen(Screen == EKWScreen::Playing ? EKWScreen::Paused : EKWScreen::Playing);
+    }
+}
+
+void AKWPlayerController::PlayOrResume()
+{
+    if (Screen == EKWScreen::Title || Screen == EKWScreen::Paused)
+    {
+        SetScreen(EKWScreen::Playing);
+    }
+}
+
+void AKWPlayerController::PlayerCaught()
+{
+    if (Overlay.IsValid() && Screen == EKWScreen::Playing)
+    {
+        SetScreen(EKWScreen::Caught);
+    }
+}
+
+void AKWPlayerController::RestartLevelFromMenu()
+{
+    if (Screen != EKWScreen::Paused && Screen != EKWScreen::Caught)
+    {
+        return;
+    }
+    Screen = EKWScreen::Restarting;
+    GetGameInstance<UKWGameInstance>()->bRestarting = true;
+    SaveMasterVolume();
+    SetPause(false);
+    const FName Map(*UGameplayStatics::GetCurrentLevelName(this, true));
+    UGameplayStatics::OpenLevel(this, Map);
+}
+
+void AKWPlayerController::BeginInteract()
+{
+    if (Screen == EKWScreen::Playing)
+    {
+        Interaction->Press(*this);
+    }
+}
+
+void AKWPlayerController::EndInteract()
+{
+    Interaction->Release();
+}
+
+float AKWPlayerController::GetMasterVolume() const
+{
+    return GetGameInstance<UKWGameInstance>()->GetVolume();
+}
+
+void AKWPlayerController::ChangeMasterVolume(float Value)
+{
+    GetGameInstance<UKWGameInstance>()->SetVolume(Value);
+}
+
+void AKWPlayerController::SaveMasterVolume()
+{
+    if (UKWGameInstance* Game = GetGameInstance<UKWGameInstance>())
+    {
+        Game->SaveVolume();
+    }
+}
