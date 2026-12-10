@@ -2,6 +2,8 @@
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
 #include "Fonts/CompositeFont.h"
+#include "Brushes/SlateImageBrush.h"
+#include "Widgets/Images/SImage.h"
 #include "InputCoreTypes.h"
 #include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
@@ -191,7 +193,18 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
 
 TSharedRef<SWidget> SKWOverlay::BuildPrompt()
 {
+    static const FSlateImageBrush WarningMask(
+        FPaths::ProjectContentDir() / TEXT("Slate/GhostWarning.png"), FVector2D(128.f, 128.f));
     return SNew(SOverlay)
+        + SOverlay::Slot()
+        [
+            SNew(SImage).Image(&WarningMask)
+            .ColorAndOpacity_Lambda([this]() -> FSlateColor
+            {
+                const float Proximity = Owner.IsValid() ? Owner->GetGhostProximity() : 0.f;
+                return FLinearColor(0.36f, 0.007f, 0.012f, 0.68f * Proximity);
+            })
+        ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(8, 0, 8, 50)
         [
             SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.015f, 0.02f, 0.02f, 0.92f))

@@ -26,6 +26,7 @@ public:
     float GetMasterVolume() const;
     void ChangeMasterVolume(float Value);
     void SaveMasterVolume();
+    float GetGhostProximity() const { return GhostProximity; }
     EKWScreen GetScreen() const { return Screen; }
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
 
@@ -38,6 +39,7 @@ protected:
 private:
     void TryInitialize();
     void SetScreen(EKWScreen NewScreen);
+    void UpdateGhostProximity(float DeltaSeconds);
     void RegisterGhost(AActor* Actor);
     void BeginInteract();
     void EndInteract();
@@ -52,6 +54,8 @@ private:
     TSubclassOf<ACharacter> GhostClass;
 
     TSharedPtr<SKWOverlay> Overlay;
+    TArray<TWeakObjectPtr<AActor>> Ghosts;
+    float GhostProximity = 0.f;
     FDelegateHandle SpawnHandle;
     EKWScreen Screen = EKWScreen::Title;
 };
