@@ -124,7 +124,7 @@ void AKWPlayerController::RegisterGhost(AActor* Actor)
 
 void AKWPlayerController::UpdateGhostProximity(float DeltaSeconds)
 {
-    const APawn* Pawn = GetPawn();
+    const APawn* LocalPlayerPawn = GetPawn();
     constexpr float WarningDistance = 2000.f;
     constexpr float FullWarningDistance = 180.f;
     float NearestSquared = FMath::Square(WarningDistance);
@@ -135,10 +135,10 @@ void AKWPlayerController::UpdateGhostProximity(float DeltaSeconds)
         {
             Ghosts.RemoveAtSwap(Index);
         }
-        else if (Pawn)
+        else if (LocalPlayerPawn)
         {
             NearestSquared = FMath::Min(NearestSquared,
-                FVector::DistSquared(Pawn->GetActorLocation(), Ghost->GetActorLocation()));
+                FVector::DistSquared(LocalPlayerPawn->GetActorLocation(), Ghost->GetActorLocation()));
         }
     }
 
