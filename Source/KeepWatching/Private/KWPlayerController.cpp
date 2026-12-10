@@ -2,6 +2,7 @@
 #include "KWFuseInteraction.h"
 #include "KWGameInstance.h"
 #include "KWGhostSight.h"
+#include "KWHorrorCameraManager.h"
 #include "SKWOverlay.h"
 #include "Components/InputComponent.h"
 #include "Engine/GameViewportClient.h"
@@ -16,6 +17,7 @@
 
 AKWPlayerController::AKWPlayerController()
 {
+    PlayerCameraManagerClass = AKWHorrorCameraManager::StaticClass();
     Interaction = CreateDefaultSubobject<UKWFuseInteraction>(TEXT("FuseInteraction"));
     static ConstructorHelpers::FClassFinder<ACharacter> Ghost(TEXT("/Game/GhostAI/BP_GhostCharacter"));
     GhostClass = Ghost.Class;
@@ -73,6 +75,7 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
     }
     if (Overlay.IsValid() && Screen == EKWScreen::Playing)
     {
+        UpdateGhostProximity(DeltaTime);
         Interaction->Update(*this, DeltaTime);
     }
 }
@@ -101,6 +104,7 @@ void AKWPlayerController::RegisterGhost(AActor* Actor)
     {
         return;
     }
+    Ghosts.AddUnique(TWeakObjectPtr<AActor>(Actor));
     UKWGhostSight* Sight = Actor->FindComponentByClass<UKWGhostSight>();
     if (!Sight)
     {
@@ -116,6 +120,30 @@ void AKWPlayerController::RegisterGhost(AActor* Actor)
         Callback.BindUFunction(this, GET_FUNCTION_NAME_CHECKED(AKWPlayerController, PlayerCaught));
         Caught->AddDelegate(Callback, Actor, Caught->ContainerPtrToValuePtr<void>(Actor));
     }
+}
+
+void AKWPlayerController::UpdateGhostProximity(float DeltaSeconds)
+{
+    const APawn* Pawn = GetPawn();
+    constexpr float WarningDistance = 2000.f;
+    constexpr float FullWarningDistance = 180.f;
+    float NearestSquared = FMath::Square(WarningDistance);
+    for (int32 Index = Ghosts.Num() - 1; Index >= 0; --Index)
+    {
+        const AActor* Ghost = Ghosts[Index].Get();
+        if (!Ghost)
+        {
+            Ghosts.RemoveAtSwap(Index);
+        }
+        else if (Pawn)
+        {
+            NearestSquared = FMath::Min(NearestSquared,
+                FVector::DistSquared(Pawn->GetActorLocation(), Ghost->GetActorLocation()));
+        }
+    }
+
+    const float Target = 1.f - FMath::SmoothStep(FullWarningDistance, WarningDistance, FMath::Sqrt(NearestSquared));
+    GhostProximity = FMath::FInterpConstantTo(GhostProximity, Target, DeltaSeconds, 1.5f);
 }
 
 void AKWPlayerController::SetScreen(EKWScreen NewScreen)
