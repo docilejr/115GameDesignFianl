@@ -198,7 +198,8 @@ TSharedRef<SWidget> SKWOverlay::BuildPrompt()
             .Padding(FMargin(14, 8))
             .Visibility_Lambda([this]
             {
-                return Owner.IsValid() && (Owner->GetInteraction().HasPrompt() || Owner->GetInteraction().HasFeedback())
+                const UKWFuseInteraction* Repair = Owner.IsValid() ? &Owner->GetInteraction() : nullptr;
+                return Repair && (Repair->HasPrompt() || Repair->NeedsStandZone() || Repair->HasFeedback())
                     ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
             })
             [
@@ -226,6 +227,10 @@ TSharedRef<SWidget> SKWOverlay::BuildPrompt()
                             if (Repair.HasPrompt())
                             {
                                 return LOCTEXT("Hold", "長按修復配電箱");
+                            }
+                            if (Repair.NeedsStandZone())
+                            {
+                                return LOCTEXT("StandZone", "站到配電箱前的橘色方塊上");
                             }
                             if (Repair.HasRestoredPower())
                             {
