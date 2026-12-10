@@ -1,8 +1,14 @@
 #include "KWFuseInteraction.h"
 #include "KWGameInstance.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
@@ -12,6 +18,13 @@ namespace
     constexpr float Reach = 250.f;
     constexpr float RepairSeconds = 5.f;
     const FName ObjectiveTag(TEXT("KW_Objectives"));
+
+    // The view eases in to the box on E, then keeps pushing in until the repair completes.
+    constexpr float CloseUpBlendIn = 0.8f;
+    constexpr float CloseUpBlendOut = 0.45f;
+    constexpr float CloseUpStartFOV = 70.f;
+    constexpr float CloseUpEndFOV = 48.f;
+    constexpr float CloseUpFill = 0.8f; // Share of the screen the box fills when the repair completes.
 
     bool IsGreyboxFuse(const AActor& Actor)
     {
@@ -32,6 +45,90 @@ namespace
         Actor.ProcessEvent(CanUse, Params.GetStructMemory());
         return Result->GetPropertyValue_InContainer(Params.GetStructMemory());
     }
+
+    FKWFuseFacing MeasureFuse(AActor& Box, const UWorld& World)
+    {
+        FKWFuseFacing Facing;
+        const AStaticMeshActor* MeshActor = Cast<AStaticMeshActor>(&Box);
+        const UStaticMeshComponent* Mesh = MeshActor ? MeshActor->GetStaticMeshComponent() : nullptr;
+        const UStaticMesh* Asset = Mesh ? Mesh->GetStaticMesh() : nullptr;
+        if (!Asset)
+        {
+            Facing.Center = Box.GetActorLocation();
+            return Facing;
+        }
+
+        const FTransform& Transform = Mesh->GetComponentTransform();
+        const FBox Local = Asset->GetBoundingBox();
+        const FVector Half = Local.GetExtent() * Transform.GetScale3D().GetAbs();
+        Facing.Center = Transform.TransformPosition(Local.GetCenter());
+
+        // The most vertical mesh axis is the height. Of the other two, the thinner one runs
+        // through the door and out the back, whichever way the mesh was imported or rotated.
+        const FVector Axes[3] = { Transform.GetUnitAxis(EAxis::X), Transform.GetUnitAxis(EAxis::Y),
+                                  Transform.GetUnitAxis(EAxis::Z) };
+        int32 Up = 0;
+        for (int32 Axis = 1; Axis < 3; ++Axis)
+        {
+            if (FMath::Abs(Axes[Axis].Z) > FMath::Abs(Axes[Up].Z))
+            {
+                Up = Axis;
+            }
+        }
+        const int32 A = (Up + 1) % 3;
+        const int32 B = (Up + 2) % 3;
+        const int32 Depth = Half[A] <= Half[B] ? A : B;
+        Facing.HalfHeight = Half[Up];
+        Facing.HalfDepth = Half[Depth];
+        Facing.HalfWidth = Half[Depth == A ? B : A];
+        Facing.Front = Axes[Depth].GetSafeNormal2D();
+
+        // A wall-mounted box has its back against the wall, so the door is on the open side.
+        // A free-standing box (or one boxed in on both sides) can be used from either face.
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(KWFuseFacing), false, &Box);
+        const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+        const float Probe = Facing.HalfDepth + 40.f;
+        const bool bFrontBlocked = World.LineTraceTestByObjectType(
+            Facing.Center, Facing.Center + Facing.Front * Probe, Walls, Query);
+        const bool bBackBlocked = World.LineTraceTestByObjectType(
+            Facing.Center, Facing.Center - Facing.Front * Probe, Walls, Query);
+        if (bFrontBlocked == bBackBlocked)
+        {
+            Facing.bTwoSided = true;
+        }
+        else if (bFrontBlocked)
+        {
+            Facing.Front = -Facing.Front;
+        }
+        return Facing;
+    }
+}
+
+bool KWFuseView::IsInFront(const FVector& Front, bool bTwoSided, const FVector& ToPawn)
+{
+    constexpr float MinFacing = 0.64f; // About 50 degrees either side of straight on.
+    if (Front.IsNearlyZero())
+    {
+        return true;
+    }
+    const float Facing = FVector::DotProduct(Front, ToPawn);
+    return (bTwoSided ? FMath::Abs(Facing) : Facing) >= MinFacing;
+}
+
+float KWFuseView::CloseUpDistance(float HalfWidth, float HalfHeight, float FOV, float Aspect, float Fill)
+{
+    const float TanX = FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f));
+    const float TanY = TanX / FMath::Max(Aspect, 0.1f);
+    return FMath::Max(HalfWidth / (Fill * TanX), HalfHeight / (Fill * TanY));
+}
+
+const FKWFuseFacing& UKWFuseInteraction::GetFacing(AActor& Box) const
+{
+    if (const FKWFuseFacing* Known = FacingByBox.Find(&Box))
+    {
+        return *Known;
+    }
+    return FacingByBox.Add(&Box, MeasureFuse(Box, *GetWorld()));
 }
 
 AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
@@ -58,7 +155,11 @@ AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
     }
     if (IsGreyboxFuse(*Target))
     {
-        return ProgressByBox.FindRef(Target) < 1.f ? Target : nullptr;
+        // Only usable while standing in front of the door, not from the side or behind.
+        const FKWFuseFacing& Facing = GetFacing(*Target);
+        const FVector ToPawn = (Pawn->GetActorLocation() - Facing.Center).GetSafeNormal2D();
+        const bool bInFront = KWFuseView::IsInFront(Facing.Front, Facing.bTwoSided, ToPawn);
+        return bInFront && ProgressByBox.FindRef(Target) < 1.f ? Target : nullptr;
     }
     return CanUseRepairInterface(*Target) ? Target : nullptr;
 }
@@ -66,30 +167,51 @@ AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
 void UKWFuseInteraction::Update(APlayerController& Player, float DeltaSeconds)
 {
     FeedbackSeconds = FMath::Max(0.f, FeedbackSeconds - DeltaSeconds);
-    AActor* Target = FindTarget(Player);
-    if (Focus.Get() != Target)
+    if (ShowPawnIn > 0.f)
     {
-        Release(true);
-        Focus = Target;
+        ShowPawnIn -= DeltaSeconds;
+        if (ShowPawnIn <= 0.f)
+        {
+            ShowPawnMeshes();
+        }
     }
+
     if (Held.IsValid() && IsGreyboxFuse(*Held.Get()))
     {
+        // The close-up locks look and movement, so only releasing E, pausing or being
+        // caught ends this hold. Skip the aim trace while the camera is away from the eye.
         float& Progress = ProgressByBox.FindOrAdd(Held);
         Progress = FMath::Min(1.f, Progress + DeltaSeconds / RepairSeconds);
+        if (ACameraActor* Camera = CloseUpCamera.Get())
+        {
+            Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(CloseUpStartFOV, CloseUpEndFOV, Progress));
+        }
         if (Progress >= 1.f)
         {
+            AStaticMeshActor* Repaired = Cast<AStaticMeshActor>(Held.Get());
             Held.Reset();
             Focus.Reset();
+            EndCloseUp();
             ++RepairedCount;
             FeedbackSeconds = HasRestoredPower() ? 4.f : 1.25f;
-            if (RepairedCount == RequiredBoxes)
+            if (UKWGameInstance* Game = Player.GetGameInstance<UKWGameInstance>())
             {
-                if (UKWGameInstance* Game = Player.GetGameInstance<UKWGameInstance>())
+                // The Level Blueprint lights each box up from here.
+                Game->OnFuseRepaired.Broadcast(Repaired);
+                if (RepairedCount == RequiredBoxes)
                 {
                     Game->OnPowerRestored.Broadcast();
                 }
             }
         }
+        return;
+    }
+
+    AActor* Target = FindTarget(Player);
+    if (Focus.Get() != Target)
+    {
+        Release(true);
+        Focus = Target;
     }
 }
 
@@ -103,7 +225,11 @@ void UKWFuseInteraction::Press(APlayerController& Player)
         return;
     }
     Held = Target;
-    if (!IsGreyboxFuse(*Target))
+    if (IsGreyboxFuse(*Target))
+    {
+        BeginCloseUp(Player, *Target);
+    }
+    else
     {
         // FirstPersonCharacter on the repair branch already dispatches raw E to this target.
         // Leave its press (and its progress HUD) in charge when that graph is present.
@@ -125,6 +251,7 @@ void UKWFuseInteraction::Release(bool bCancelPawnHold)
             Target->ProcessEvent(Target->FindFunctionChecked(TEXT("StopInteract")), nullptr);
         }
     }
+    EndCloseUp();
     Held.Reset();
     bPawnOwnsHold = false;
 }
@@ -139,4 +266,132 @@ void UKWFuseInteraction::LeaveGameplay()
 float UKWFuseInteraction::GetProgress() const
 {
     return ProgressByBox.FindRef(Focus);
+}
+
+void UKWFuseInteraction::BeginCloseUp(APlayerController& Player, AActor& Box)
+{
+    APawn* Pawn = Player.GetPawn();
+    UWorld* World = GetWorld();
+    if (!Pawn || !World)
+    {
+        return;
+    }
+
+    // Look at the door from the side the player is standing on.
+    const FKWFuseFacing& Facing = GetFacing(Box);
+    const FVector ToPawn = (Pawn->GetActorLocation() - Facing.Center).GetSafeNormal2D();
+    FVector Front = Facing.Front.IsNearlyZero() ? ToPawn : Facing.Front;
+    if (Facing.bTwoSided && FVector::DotProduct(Front, ToPawn) < 0.f)
+    {
+        Front = -Front;
+    }
+    if (Front.IsNearlyZero())
+    {
+        return;
+    }
+
+    int32 ViewWidth = 0;
+    int32 ViewHeight = 0;
+    Player.GetViewportSize(ViewWidth, ViewHeight);
+    const float Aspect = ViewHeight > 0 ? float(ViewWidth) / ViewHeight : 16.f / 9.f;
+    const float Fit = KWFuseView::CloseUpDistance(Facing.HalfWidth, Facing.HalfHeight, CloseUpEndFOV, Aspect, CloseUpFill);
+    float Distance = Facing.HalfDepth + FMath::Clamp(Fit, 25.f, 250.f);
+
+    // Keep the lens in front of anything standing between the door and the camera spot.
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(KWFuseCloseUp), false, &Box);
+    Query.AddIgnoredActor(Pawn);
+    FHitResult Hit;
+    const FVector Door = Facing.Center + Front * Facing.HalfDepth;
+    if (World->LineTraceSingleByChannel(Hit, Door, Facing.Center + Front * Distance, ECC_Visibility, Query))
+    {
+        Distance = Facing.HalfDepth + FMath::Max(15.f, Hit.Distance - 10.f);
+    }
+    const FVector Location = Facing.Center + Front * Distance;
+    const FRotator Rotation = (-Front).Rotation();
+
+    ACameraActor* Camera = CloseUpCamera.Get();
+    if (!Camera)
+    {
+        FActorSpawnParameters Spawn;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        Spawn.ObjectFlags |= RF_Transient;
+        Camera = World->SpawnActor<ACameraActor>(Location, Rotation, Spawn);
+        if (!Camera)
+        {
+            return;
+        }
+        CloseUpCamera = Camera;
+    }
+    Camera->SetActorLocationAndRotation(Location, Rotation);
+    UCameraComponent* Lens = Camera->GetCameraComponent();
+    Lens->bConstrainAspectRatio = false;
+    Lens->SetFieldOfView(FMath::Lerp(CloseUpStartFOV, CloseUpEndFOV, ProgressByBox.FindRef(&Box)));
+    TArray<UCameraComponent*> Eyes;
+    Pawn->GetComponents<UCameraComponent>(Eyes);
+    for (const UCameraComponent* Eye : Eyes)
+    {
+        if (Eye->IsActive())
+        {
+            // Keep the level's look (exposure, grading) the same as the player's own camera.
+            Lens->PostProcessSettings = Eye->PostProcessSettings;
+            Lens->PostProcessBlendWeight = Eye->PostProcessBlendWeight;
+            break;
+        }
+    }
+
+    // Lock the view on the box: no looking around for the ghost while repairing.
+    Pawn->DisableInput(&Player);
+    if (UPawnMovementComponent* Movement = Pawn->GetMovementComponent())
+    {
+        Movement->StopMovementImmediately();
+    }
+    // The camera can end up behind the player's eye, so hide the arms and gun meanwhile.
+    ShowPawnIn = 0.f;
+    if (HiddenMeshes.Num() == 0)
+    {
+        TArray<UMeshComponent*> Meshes;
+        Pawn->GetComponents<UMeshComponent>(Meshes);
+        for (UMeshComponent* Mesh : Meshes)
+        {
+            if (!Mesh->bHiddenInGame)
+            {
+                Mesh->SetHiddenInGame(true);
+                HiddenMeshes.Add(Mesh);
+            }
+        }
+    }
+    LockedPawn = Pawn;
+    CloseUpPlayer = &Player;
+    Player.SetViewTargetWithBlend(Camera, CloseUpBlendIn, VTBlend_EaseInOut, 2.f);
+}
+
+void UKWFuseInteraction::EndCloseUp()
+{
+    APlayerController* Player = CloseUpPlayer.Get();
+    if (!Player)
+    {
+        return;
+    }
+    APawn* Pawn = LockedPawn.Get();
+    if (Pawn)
+    {
+        Pawn->EnableInput(Player);
+    }
+    Player->SetViewTargetWithBlend(Pawn ? Pawn : Player->GetPawn(), CloseUpBlendOut, VTBlend_EaseInOut, 2.f);
+    // Bring the arms back once the view is home, so they never float in front of the lens.
+    ShowPawnIn = CloseUpBlendOut;
+    CloseUpPlayer.Reset();
+    LockedPawn.Reset();
+}
+
+void UKWFuseInteraction::ShowPawnMeshes()
+{
+    for (const TWeakObjectPtr<UMeshComponent>& Mesh : HiddenMeshes)
+    {
+        if (UMeshComponent* Shown = Mesh.Get())
+        {
+            Shown->SetHiddenInGame(false);
+        }
+    }
+    HiddenMeshes.Reset();
 }

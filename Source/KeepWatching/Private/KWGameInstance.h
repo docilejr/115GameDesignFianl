@@ -4,7 +4,10 @@
 #include "Engine/GameInstance.h"
 #include "KWGameInstance.generated.h"
 
+class AStaticMeshActor;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FKWPowerRestored);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWFuseRepaired, AStaticMeshActor*, FuseBox);
 
 UCLASS()
 class UKWGameInstance : public UGameInstance
@@ -18,6 +21,10 @@ public:
 
     UPROPERTY(BlueprintAssignable, Category = "Objectives")
     FKWPowerRestored OnPowerRestored;
+
+    // Fires once for each fuse box as soon as its repair completes (before OnPowerRestored).
+    UPROPERTY(BlueprintAssignable, Category = "Objectives")
+    FKWFuseRepaired OnFuseRepaired;
 
     float GetVolume() const { return Volume; }
     void SetVolume(float Value);
