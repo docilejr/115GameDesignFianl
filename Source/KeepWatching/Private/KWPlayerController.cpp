@@ -125,7 +125,7 @@ void AKWPlayerController::RegisterGhost(AActor* Actor)
 void AKWPlayerController::UpdateGhostProximity(float DeltaSeconds)
 {
     const APawn* Pawn = GetPawn();
-    constexpr float WarningDistance = 1200.f;
+    constexpr float WarningDistance = 2000.f;
     constexpr float FullWarningDistance = 180.f;
     float NearestSquared = FMath::Square(WarningDistance);
     for (int32 Index = Ghosts.Num() - 1; Index >= 0; --Index)

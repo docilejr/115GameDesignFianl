@@ -2,8 +2,7 @@
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
 #include "Fonts/CompositeFont.h"
-#include "Brushes/SlateImageBrush.h"
-#include "Widgets/Images/SImage.h"
+#include "Rendering/DrawElements.h"
 #include "InputCoreTypes.h"
 #include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
@@ -56,6 +55,37 @@ void SKWOverlay::Show(EKWScreen Screen)
     const bool bPlaying = Screen == EKWScreen::Playing;
     SetVisibility(bPlaying ? EVisibility::HitTestInvisible : EVisibility::Visible);
     ChildSlot[bPlaying ? BuildPrompt() : BuildMenu(Screen)];
+}
+
+int32 SKWOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
+    const FSlateRect& Cull, FSlateWindowElementList& Elements, int32 Layer,
+    const FWidgetStyle& Style, bool bEnabled) const
+{
+    if (Owner.IsValid() && Owner->GetScreen() == EKWScreen::Playing)
+    {
+        const float Strength = Owner->GetGhostProximity();
+        if (Strength > 0.f)
+        {
+            const FLinearColor Edge(0.46f, 0.008f, 0.012f, 0.72f * Strength);
+            const FLinearColor Clear(Edge.R, Edge.G, Edge.B, 0.f);
+            const auto DrawEdges = [&](FVector2D Axis, EOrientation Orientation)
+            {
+                TArray<FSlateGradientStop> Stops;
+                Stops.Reserve(4);
+                Stops.Emplace(FVector2D::ZeroVector, Edge);
+                Stops.Emplace(Axis * 0.17f, Clear);
+                Stops.Emplace(Axis * 0.83f, Clear);
+                Stops.Emplace(Axis, Edge);
+                FSlateDrawElement::MakeGradient(Elements, Layer, Geometry.ToPaintGeometry(),
+                    Stops, Orientation, ESlateDrawEffect::None);
+            };
+            const FVector2D Size = Geometry.GetLocalSize();
+            DrawEdges(FVector2D(Size.X, 0.f), Orient_Vertical);
+            DrawEdges(FVector2D(0.f, Size.Y), Orient_Horizontal);
+            ++Layer;
+        }
+    }
+    return SCompoundWidget::OnPaint(Args, Geometry, Cull, Elements, Layer, Style, bEnabled);
 }
 
 TSharedPtr<SWidget> SKWOverlay::GetPrimaryFocus() const
@@ -193,18 +223,7 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
 
 TSharedRef<SWidget> SKWOverlay::BuildPrompt()
 {
-    static const FSlateImageBrush WarningMask(
-        FPaths::ProjectContentDir() / TEXT("Slate/GhostWarning.png"), FVector2D(128.f, 128.f));
     return SNew(SOverlay)
-        + SOverlay::Slot()
-        [
-            SNew(SImage).Image(&WarningMask)
-            .ColorAndOpacity_Lambda([this]() -> FSlateColor
-            {
-                const float Proximity = Owner.IsValid() ? Owner->GetGhostProximity() : 0.f;
-                return FLinearColor(0.36f, 0.007f, 0.012f, 0.68f * Proximity);
-            })
-        ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(8, 0, 8, 50)
         [
             SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.015f, 0.02f, 0.02f, 0.92f))
