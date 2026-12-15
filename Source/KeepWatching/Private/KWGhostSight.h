@@ -27,6 +27,9 @@ class UKWGhostSight : public UActorComponent
 
 public:
     UKWGhostSight();
+    UFUNCTION()
+    void ForwardCatch();
+
     void ObserveFrom(APlayerController* Player);
     virtual void TickComponent(float DeltaTime, ELevelTick TickType,
         FActorComponentTickFunction* ThisTickFunction) override;

@@ -6,9 +6,10 @@
 
 class ACharacter;
 class SKWOverlay;
+struct FKWGrabShot;
 class UKWFuseInteraction;
 
-enum class EKWScreen : uint8 { Title, Playing, Paused, Caught, Escaped, Restarting };
+enum class EKWScreen : uint8 { Title, Playing, Paused, Grabbing, Caught, Escaped, Restarting };
 
 UCLASS()
 class AKWPlayerController : public APlayerController
@@ -18,6 +19,9 @@ class AKWPlayerController : public APlayerController
 public:
     AKWPlayerController();
 
+    void PlayerCaught(ACharacter* Catcher);
+    float GetGrabFade() const;
+    virtual void GetPlayerViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
     void PlayOrResume();
     void RestartLevelFromMenu();
     UFUNCTION(BlueprintCallable, Category = "Objectives")
@@ -26,6 +30,7 @@ public:
     float GetMasterVolume() const;
     void ChangeMasterVolume(float Value);
     void SaveMasterVolume();
+    float GetGhostProximity() const { return GhostProximity; }
     EKWScreen GetScreen() const { return Screen; }
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
 
@@ -38,12 +43,14 @@ protected:
 private:
     void TryInitialize();
     void SetScreen(EKWScreen NewScreen);
+    void UpdateGhostProximity(float DeltaSeconds);
     void RegisterGhost(AActor* Actor);
     void BeginInteract();
     void EndInteract();
 
-    UFUNCTION()
-    void PlayerCaught();
+    bool TickGrab(float DeltaSeconds);
+    TSharedPtr<FKWGrabShot> Grab;
+    FDelegateHandle GrabTicker;
 
     UPROPERTY()
     UKWFuseInteraction* Interaction;
@@ -52,6 +59,8 @@ private:
     TSubclassOf<ACharacter> GhostClass;
 
     TSharedPtr<SKWOverlay> Overlay;
+    TArray<TWeakObjectPtr<AActor>> Ghosts;
+    float GhostProximity = 0.f;
     FDelegateHandle SpawnHandle;
     EKWScreen Screen = EKWScreen::Title;
 };

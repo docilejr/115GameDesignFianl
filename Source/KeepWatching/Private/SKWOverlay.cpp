@@ -2,6 +2,7 @@
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
 #include "Fonts/CompositeFont.h"
+#include "Rendering/DrawElements.h"
 #include "InputCoreTypes.h"
 #include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
@@ -51,9 +52,52 @@ void SKWOverlay::Construct(const FArguments& Args)
 void SKWOverlay::Show(EKWScreen Screen)
 {
     Primary.Reset();
+    if (Screen == EKWScreen::Grabbing)
+    {
+        SetVisibility(EVisibility::HitTestInvisible);
+        ChildSlot[SNew(SBox)];
+        return;
+    }
     const bool bPlaying = Screen == EKWScreen::Playing;
     SetVisibility(bPlaying ? EVisibility::HitTestInvisible : EVisibility::Visible);
     ChildSlot[bPlaying ? BuildPrompt() : BuildMenu(Screen)];
+}
+
+int32 SKWOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
+    const FSlateRect& Cull, FSlateWindowElementList& Elements, int32 Layer,
+    const FWidgetStyle& Style, bool bEnabled) const
+{
+    if (Owner.IsValid() && (Owner->GetScreen() == EKWScreen::Grabbing || Owner->GetScreen() == EKWScreen::Caught))
+    {
+        const float Fade = Owner->GetGrabFade();
+        FSlateDrawElement::MakeBox(Elements, Layer++, Geometry.ToPaintGeometry(), WhiteBrush(),
+            ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, Fade));
+    }
+    if (Owner.IsValid() && Owner->GetScreen() == EKWScreen::Playing)
+    {
+        const float Strength = Owner->GetGhostProximity();
+        if (Strength > 0.f)
+        {
+            const FLinearColor Edge(0.46f, 0.008f, 0.012f, 0.72f * Strength);
+            const FLinearColor Clear(Edge.R, Edge.G, Edge.B, 0.f);
+            const auto DrawEdges = [&](FVector2D Axis, EOrientation Orientation)
+            {
+                TArray<FSlateGradientStop> Stops;
+                Stops.Reserve(4);
+                Stops.Emplace(FVector2D::ZeroVector, Edge);
+                Stops.Emplace(Axis * 0.17f, Clear);
+                Stops.Emplace(Axis * 0.83f, Clear);
+                Stops.Emplace(Axis, Edge);
+                FSlateDrawElement::MakeGradient(Elements, Layer, Geometry.ToPaintGeometry(),
+                    Stops, Orientation, ESlateDrawEffect::None);
+            };
+            const FVector2D Size = Geometry.GetLocalSize();
+            DrawEdges(FVector2D(Size.X, 0.f), Orient_Vertical);
+            DrawEdges(FVector2D(0.f, Size.Y), Orient_Horizontal);
+            ++Layer;
+        }
+    }
+    return SCompoundWidget::OnPaint(Args, Geometry, Cull, Elements, Layer, Style, bEnabled);
 }
 
 TSharedPtr<SWidget> SKWOverlay::GetPrimaryFocus() const
@@ -126,7 +170,7 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 22)
         [
-            SNew(STextBlock).Text(FText::FromString(TEXT("KEEP WATCHING")))
+            SNew(STextBlock).Text(FText::FromString(bCaught ? TEXT("YOU DIED") : TEXT("KEEP WATCHING")))
             .Font(FCoreStyle::GetDefaultFontStyle("Bold", 34)).ColorAndOpacity(Paper)
         ]
         + SVerticalBox::Slot().AutoHeight()

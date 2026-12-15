@@ -1,4 +1,5 @@
 #include "KWGhostSight.h"
+#include "KWPlayerController.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -136,5 +137,13 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
     {
         AI->StopMovement();
         Ghost->GetCharacterMovement()->StopMovementImmediately();
+    }
+}
+
+void UKWGhostSight::ForwardCatch()
+{
+    if (AKWPlayerController* Player = Cast<AKWPlayerController>(Observer.Get()))
+    {
+        Player->PlayerCaught(Cast<ACharacter>(GetOwner()));
     }
 }
