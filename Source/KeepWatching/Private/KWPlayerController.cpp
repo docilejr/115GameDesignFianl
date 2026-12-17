@@ -10,6 +10,8 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/HUD.h"
 #include "Kismet/GameplayStatics.h"
@@ -63,7 +65,9 @@ void AKWPlayerController::TryInitialize()
     SAssignNew(Overlay, SKWOverlay).Owner(this);
     Local->ViewportClient->AddViewportWidgetContent(Overlay.ToSharedRef(), 100);
     Game->ApplyVolume(GetWorld());
-    SetScreen(Game->bRestarting ? EKWScreen::Playing : EKWScreen::Title);
+    const bool bPreview = !Game->bRestarting && FParse::Param(FCommandLine::Get(), TEXT("KWPreviewGrab"));
+    PreviewCountdown = bPreview ? 1.25f : -1.f;
+    SetScreen((Game->bRestarting || bPreview) ? EKWScreen::Playing : EKWScreen::Title);
     Game->bRestarting = false;
 }
 
@@ -76,6 +80,23 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
     }
     if (Overlay.IsValid() && Screen == EKWScreen::Playing)
     {
+        if (PreviewCountdown >= 0.f && GetPawn())
+        {
+            PreviewCountdown -= DeltaTime;
+            if (PreviewCountdown <= 0.f)
+            {
+                PreviewCountdown = -1.f;
+                for (const TWeakObjectPtr<AActor>& Entry : Ghosts)
+                {
+                    if (ACharacter* Catcher = Cast<ACharacter>(Entry.Get()))
+                    {
+                        PlayerCaught(Catcher);
+                        return;
+                    }
+                }
+                UE_LOG(LogTemp, Error, TEXT("KWPreviewGrab: BP_GhostCharacter missing from the active level"));
+            }
+        }
         UpdateGhostProximity(DeltaTime);
         Interaction->Update(*this, DeltaTime);
     }

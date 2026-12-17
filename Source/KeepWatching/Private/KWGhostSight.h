@@ -35,6 +35,12 @@ public:
         FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+    virtual void BeginPlay() override;
+
+    UFUNCTION()
+    void OnKillOverlap(UPrimitiveComponent* Trigger, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+        int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
     bool CanSeeMesh(const ACharacter& Ghost, APlayerController& Player) const;
 
     TWeakObjectPtr<APlayerController> Observer;

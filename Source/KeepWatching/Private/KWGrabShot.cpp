@@ -2,6 +2,7 @@
 #include "KWFuseInteraction.h"
 #include "SKWOverlay.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/Character.h"
@@ -67,6 +68,15 @@ struct FKWGrabShot
         Body->SetWorldTransform(FTransform(Facing * Mesh->GetComponentQuat(),
             Mesh->GetComponentLocation(), Mesh->GetComponentTransform().GetScale3D()));
         Body->RegisterComponent();
+        // Give the face a small local catch light even in unlit corridors.
+        UPointLightComponent* Fill = NewObject<UPointLightComponent>(&Catcher);
+        Fill->SetMobility(EComponentMobility::Movable);
+        Fill->SetCastShadow(false);
+        Fill->SetWorldLocation(Eye - Right * 22.f + FVector::UpVector * 20.f);
+        Fill->SetAttenuationRadius(170.f);
+        Fill->SetIntensity(42.f);
+        Fill->SetLightColor(FLinearColor(0.66f, 0.82f, 1.f));
+        Fill->RegisterComponent();
         Body->CopyPoseFromSkeletalComponent(Mesh);
         Body->RefreshBoneTransforms();
         BodyStart = Body->GetComponentLocation() + Face - Body->GetSocketLocation(TEXT("Head"));
@@ -110,6 +120,7 @@ void AKWPlayerController::PlayerCaught(ACharacter* Catcher)
     {
         return;
     }
+    UE_LOG(LogTemp, Display, TEXT("KW Grab v2: starting capture by %s"), *Catcher->GetName());
     Grab = MakeShared<FKWGrabShot>();
     Super::GetPlayerViewPoint(Grab->Eye, Grab->InitialView);
     Screen = EKWScreen::Grabbing;
@@ -142,6 +153,7 @@ bool AKWPlayerController::TickGrab(float DeltaSeconds)
     if (Grab->Time >= DeathMenuTime)
     {
         GrabTicker.Reset();
+        UE_LOG(LogTemp, Display, TEXT("KW Grab v2: showing death menu"));
         SetScreen(EKWScreen::Caught);
         return false;
     }

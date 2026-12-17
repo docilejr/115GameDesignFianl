@@ -60,6 +60,7 @@ private:
 
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;
+    float PreviewCountdown = -1.f;
     float GhostProximity = 0.f;
     FDelegateHandle SpawnHandle;
     EKWScreen Screen = EKWScreen::Title;
