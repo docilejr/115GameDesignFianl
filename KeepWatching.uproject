@@ -4,6 +4,7 @@
 	"Category": "",
 	"Description": "",
 	"Modules": [
+		{ "Name": "KWEyes", "Type": "Runtime", "LoadingPhase": "PreDefault" },
 		{ "Name": "KeepWatching", "Type": "Runtime", "LoadingPhase": "Default" }
 	],
 	"Plugins": [

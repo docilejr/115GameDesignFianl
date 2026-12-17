@@ -272,7 +272,7 @@ void AKWPlayerController::PreviewBlinkInEditor()
     if (CanPreviewGrab())
     {
         PreviewCountdown = -1.f;
-        Blink = FKWBlink();
+        Blink = FKWEyeState();
         Blink.OpenSeconds = 15.0;
         PlayOrResume();
     }

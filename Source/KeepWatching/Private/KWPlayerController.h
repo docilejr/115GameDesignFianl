@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
-#include "KWBlink.h"
+#include "KWEyeState.h"
 #include "KWPlayerController.generated.h"
 
 class ACharacter;
@@ -72,7 +72,7 @@ private:
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;
     float PreviewCountdown = -1.f;
-    FKWBlink Blink;
+    FKWEyeState Blink;
     bool bBlinkHeld = false;
     bool bBlinkPressed = false;
     float GhostProximity = 0.f;

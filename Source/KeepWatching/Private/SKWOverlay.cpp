@@ -290,7 +290,7 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
     ];
     Panel->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
     [
-        Label(LOCTEXT("Controls", "WASD 移動   ·   E 互動   ·   Esc / P 暫停"), 12, Muted)
+        Label(LOCTEXT("Controls", "WASD 移動   ·   Q BLINK   ·   E 互動   ·   P 暫停"), 12, Muted)
     ];
 
     // Fit the whole card into a small PIE window while keeping its normal size at 1080p.
