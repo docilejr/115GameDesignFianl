@@ -1,13 +1,18 @@
 #include "KWPlayerController.h"
+#include "Containers/Ticker.h"
 #include "KWFuseInteraction.h"
 #include "KWGameInstance.h"
 #include "KWGhostSight.h"
+#include "KWHorrorCameraManager.h"
 #include "SKWOverlay.h"
 #include "Components/InputComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/HUD.h"
 #include "Kismet/GameplayStatics.h"
@@ -16,6 +21,7 @@
 
 AKWPlayerController::AKWPlayerController()
 {
+    PlayerCameraManagerClass = AKWHorrorCameraManager::StaticClass();
     Interaction = CreateDefaultSubobject<UKWFuseInteraction>(TEXT("FuseInteraction"));
     static ConstructorHelpers::FClassFinder<ACharacter> Ghost(TEXT("/Game/GhostAI/BP_GhostCharacter"));
     GhostClass = Ghost.Class;
@@ -60,7 +66,9 @@ void AKWPlayerController::TryInitialize()
     SAssignNew(Overlay, SKWOverlay).Owner(this);
     Local->ViewportClient->AddViewportWidgetContent(Overlay.ToSharedRef(), 100);
     Game->ApplyVolume(GetWorld());
-    SetScreen(Game->bRestarting ? EKWScreen::Playing : EKWScreen::Title);
+    const bool bPreview = !Game->bRestarting && FParse::Param(FCommandLine::Get(), TEXT("KWPreviewGrab"));
+    PreviewCountdown = bPreview ? 1.25f : -1.f;
+    SetScreen((Game->bRestarting || bPreview) ? EKWScreen::Playing : EKWScreen::Title);
     Game->bRestarting = false;
 }
 
@@ -73,12 +81,53 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
     }
     if (Overlay.IsValid() && Screen == EKWScreen::Playing)
     {
+        if (PreviewCountdown >= 0.f && GetPawn())
+        {
+            PreviewCountdown -= DeltaTime;
+            if (PreviewCountdown <= 0.f)
+            {
+                PreviewCountdown = -1.f;
+                ACharacter* ClosestGhost = nullptr;
+                float BestDistanceSq = MAX_flt;
+                for (const TWeakObjectPtr<AActor>& Entry : Ghosts)
+                {
+                    if (ACharacter* Candidate = Cast<ACharacter>(Entry.Get()))
+                    {
+                        const float DistanceSq = FVector::DistSquared(GetPawn()->GetActorLocation(), Candidate->GetActorLocation());
+                        if (DistanceSq < BestDistanceSq)
+                        {
+                            BestDistanceSq = DistanceSq;
+                            ClosestGhost = Candidate;
+                        }
+                    }
+                }
+                if (ClosestGhost)
+                {
+                    PlayerCaught(ClosestGhost);
+                    return;
+                }
+                UE_LOG(LogTemp, Warning, TEXT("Grab preview requires BP_GhostCharacter. Open L_School_B."));
+#if WITH_EDITOR
+                if (GEngine && GetWorld()->WorldType == EWorldType::PIE)
+                {
+                    GEngine->AddOnScreenDebugMessage(-1, 6.f, FColor::Yellow,
+                        TEXT("No BP_GhostCharacter found. Open L_School_B and press Play."));
+                }
+#endif
+            }
+        }
+        UpdateGhostProximity(DeltaTime);
         Interaction->Update(*this, DeltaTime);
     }
 }
 
 void AKWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (GrabTicker.IsValid())
+    {
+        FTicker::GetCoreTicker().RemoveTicker(GrabTicker);
+        GrabTicker.Reset();
+    }
     if (SpawnHandle.IsValid())
     {
         GetWorld()->RemoveOnActorSpawnedHandler(SpawnHandle);
@@ -101,6 +150,7 @@ void AKWPlayerController::RegisterGhost(AActor* Actor)
     {
         return;
     }
+    Ghosts.AddUnique(TWeakObjectPtr<AActor>(Actor));
     UKWGhostSight* Sight = Actor->FindComponentByClass<UKWGhostSight>();
     if (!Sight)
     {
@@ -113,9 +163,33 @@ void AKWPlayerController::RegisterGhost(AActor* Actor)
     if (auto* Caught = FindField<UMulticastDelegateProperty>(Actor->GetClass(), TEXT("OnPlayerCaught")))
     {
         FScriptDelegate Callback;
-        Callback.BindUFunction(this, GET_FUNCTION_NAME_CHECKED(AKWPlayerController, PlayerCaught));
+        Callback.BindUFunction(Sight, GET_FUNCTION_NAME_CHECKED(UKWGhostSight, ForwardCatch));
         Caught->AddDelegate(Callback, Actor, Caught->ContainerPtrToValuePtr<void>(Actor));
     }
+}
+
+void AKWPlayerController::UpdateGhostProximity(float DeltaSeconds)
+{
+    const APawn* LocalPlayerPawn = GetPawn();
+    constexpr float WarningDistance = 2000.f;
+    constexpr float FullWarningDistance = 180.f;
+    float NearestSquared = FMath::Square(WarningDistance);
+    for (int32 Index = Ghosts.Num() - 1; Index >= 0; --Index)
+    {
+        const AActor* Ghost = Ghosts[Index].Get();
+        if (!Ghost)
+        {
+            Ghosts.RemoveAtSwap(Index);
+        }
+        else if (LocalPlayerPawn)
+        {
+            NearestSquared = FMath::Min(NearestSquared,
+                FVector::DistSquared(LocalPlayerPawn->GetActorLocation(), Ghost->GetActorLocation()));
+        }
+    }
+
+    const float Target = 1.f - FMath::SmoothStep(FullWarningDistance, WarningDistance, FMath::Sqrt(NearestSquared));
+    GhostProximity = FMath::FInterpConstantTo(GhostProximity, Target, DeltaSeconds, 1.5f);
 }
 
 void AKWPlayerController::SetScreen(EKWScreen NewScreen)
@@ -156,19 +230,30 @@ void AKWPlayerController::TogglePauseMenu()
     }
 }
 
+#if WITH_EDITOR
+bool AKWPlayerController::CanPreviewGrab() const
+{
+    return GetWorld() && GetWorld()->WorldType == EWorldType::PIE &&
+        (Screen == EKWScreen::Title || Screen == EKWScreen::Paused);
+}
+
+void AKWPlayerController::PreviewGrabInEditor()
+{
+    if (!CanPreviewGrab())
+    {
+        return;
+    }
+    // Allow the player camera to update after the title screen releases pause.
+    PlayOrResume();
+    PreviewCountdown = 0.65f;
+}
+#endif
+
 void AKWPlayerController::PlayOrResume()
 {
     if (Screen == EKWScreen::Title || Screen == EKWScreen::Paused)
     {
         SetScreen(EKWScreen::Playing);
-    }
-}
-
-void AKWPlayerController::PlayerCaught()
-{
-    if (Overlay.IsValid() && Screen == EKWScreen::Playing)
-    {
-        SetScreen(EKWScreen::Caught);
     }
 }
 
