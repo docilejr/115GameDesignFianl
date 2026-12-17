@@ -11,6 +11,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "GameFramework/Character.h"
@@ -115,6 +116,10 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
                 }
 #endif
             }
+        }
+        if (GetPawn())
+        {
+            Blink.Update(DeltaTime, IsInputKeyDown(EKeys::Q), WasInputKeyJustPressed(EKeys::Q));
         }
         UpdateGhostProximity(DeltaTime);
         Interaction->Update(*this, DeltaTime);

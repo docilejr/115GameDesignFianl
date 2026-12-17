@@ -9,6 +9,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Notifications/SProgressBar.h"
@@ -97,7 +98,37 @@ int32 SKWOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
             ++Layer;
         }
     }
-    return SCompoundWidget::OnPaint(Args, Geometry, Cull, Elements, Layer, Style, bEnabled);
+    const int32 LastLayer = SCompoundWidget::OnPaint(Args, Geometry, Cull, Elements, Layer, Style, bEnabled);
+    const float Closure = Owner.IsValid() && Owner->GetScreen() == EKWScreen::Playing
+        ? Owner->GetEyeClosure() : 0.f;
+    if (Closure <= 0.f)
+    {
+        return LastLayer;
+    }
+    // Draw above both the red vignette and the interaction prompts.
+    const FVector2D Size = Geometry.GetLocalSize();
+    const float Half = Size.Y * 0.5f;
+    const float Gap = Half * (1.f - FMath::SmoothStep(0.f, 1.f, Closure));
+    if (Gap < 1.f)
+    {
+        FSlateDrawElement::MakeBox(Elements, LastLayer + 1, Geometry.ToPaintGeometry(),
+            WhiteBrush(), ESlateDrawEffect::None, FLinearColor::Black);
+    }
+    else
+    {
+        const float Feather = FMath::Min(Size.Y * 0.045f, Gap);
+        const FLinearColor Clear(0.f, 0.f, 0.f, 0.f);
+        TArray<FSlateGradientStop> Lids;
+        Lids.Emplace(FVector2D(0.f, 0.f), FLinearColor::Black);
+        Lids.Emplace(FVector2D(0.f, Half - Gap), FLinearColor::Black);
+        Lids.Emplace(FVector2D(0.f, Half - Gap + Feather), Clear);
+        Lids.Emplace(FVector2D(0.f, Half + Gap - Feather), Clear);
+        Lids.Emplace(FVector2D(0.f, Half + Gap), FLinearColor::Black);
+        Lids.Emplace(FVector2D(0.f, Size.Y), FLinearColor::Black);
+        FSlateDrawElement::MakeGradient(Elements, LastLayer + 1, Geometry.ToPaintGeometry(),
+            Lids, Orient_Horizontal, ESlateDrawEffect::None);
+    }
+    return LastLayer + 1;
 }
 
 TSharedPtr<SWidget> SKWOverlay::GetPrimaryFocus() const
@@ -259,6 +290,14 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
 TSharedRef<SWidget> SKWOverlay::BuildPrompt()
 {
     return SNew(SOverlay)
+        + SOverlay::Slot()
+        [
+            SNew(SBackgroundBlur).Padding(FMargin(0.f))
+            .BlurStrength_Lambda([this]()
+            {
+                return Owner.IsValid() ? 8.f * Owner->GetEyeFatigue() : 0.f;
+            })
+        ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(8, 0, 8, 50)
         [
             SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.015f, 0.02f, 0.02f, 0.92f))

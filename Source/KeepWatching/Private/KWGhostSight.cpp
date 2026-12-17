@@ -123,6 +123,36 @@ bool UKWGhostSight::CanSeeMesh(const ACharacter& Ghost, APlayerController& Playe
     return false;
 }
 
+void UKWGhostSight::SetBlinkBoost(bool bEnable)
+{
+    if (bEnable == bBlinkBoost)
+    {
+        return;
+    }
+    ACharacter* Ghost = Cast<ACharacter>(GetOwner());
+    UCharacterMovementComponent* Movement = Ghost ? Ghost->GetCharacterMovement() : nullptr;
+    if (!Movement)
+    {
+        return;
+    }
+    if (bEnable)
+    {
+        WalkSpeedBeforeBlink = Movement->MaxWalkSpeed;
+        Movement->MaxWalkSpeed = WalkSpeedBeforeBlink * 2.f;
+    }
+    else
+    {
+        Movement->MaxWalkSpeed = WalkSpeedBeforeBlink;
+    }
+    bBlinkBoost = bEnable;
+}
+
+void UKWGhostSight::EndPlay(const EEndPlayReason::Type Reason)
+{
+    SetBlinkBoost(false);
+    Super::EndPlay(Reason);
+}
+
 void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
     FActorComponentTickFunction* ThisTickFunction)
 {
@@ -130,6 +160,9 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
     ACharacter* Ghost = Cast<ACharacter>(GetOwner());
     AAIController* AI = Ghost ? Cast<AAIController>(Ghost->GetController()) : nullptr;
     UBlackboardComponent* Board = AI ? AI->GetBlackboardComponent() : nullptr;
+    const AKWPlayerController* Viewer = Cast<AKWPlayerController>(Observer.Get());
+    const bool bBlind = Board && Viewer && Viewer->AreEyesClosed();
+    SetBlinkBoost(bBlind);
     if (!Board || !Observer.IsValid())
     {
         return;
@@ -151,7 +184,8 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
     }
 
     static const FName IsObserved(TEXT("IsObserved"));
-    const bool bWatched = Observation.Update(CanSeeMesh(*Ghost, *Observer.Get()), DeltaTime);
+    // The normal off-screen grace period would cancel most of a short blink.
+    const bool bWatched = !bBlind && Observation.Update(CanSeeMesh(*Ghost, *Observer.Get()), DeltaTime);
     if (bWatched != Board->GetValueAsBool(IsObserved))
     {
         Board->SetValueAsBool(IsObserved, bWatched);

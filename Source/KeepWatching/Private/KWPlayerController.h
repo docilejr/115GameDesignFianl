@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "KWBlink.h"
 #include "KWPlayerController.generated.h"
 
 class ACharacter;
@@ -34,6 +35,9 @@ public:
     float GetMasterVolume() const;
     void ChangeMasterVolume(float Value);
     void SaveMasterVolume();
+    float GetEyeClosure() const { return Blink.Closure; }
+    float GetEyeFatigue() const { return Blink.Fatigue(); }
+    bool AreEyesClosed() const { return Screen == EKWScreen::Playing && Blink.IsClosed(); }
     float GetGhostProximity() const { return GhostProximity; }
     EKWScreen GetScreen() const { return Screen; }
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
@@ -65,6 +69,7 @@ private:
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;
     float PreviewCountdown = -1.f;
+    FKWBlink Blink;
     float GhostProximity = 0.f;
     FDelegateHandle SpawnHandle;
     EKWScreen Screen = EKWScreen::Title;

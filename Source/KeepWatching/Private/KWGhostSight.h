@@ -37,6 +37,8 @@ public:
 
 private:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    void SetBlinkBoost(bool bEnable);
 
     UFUNCTION()
     void OnKillOverlap(UPrimitiveComponent* Trigger, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -47,5 +49,7 @@ private:
     TWeakObjectPtr<APlayerController> Observer;
     TWeakObjectPtr<AAIController> LastController;
     KWGhostView::FObservation Observation;
+    float WalkSpeedBeforeBlink = 0.f;
+    bool bBlinkBoost = false;
     bool bRemovedOldTimer = false;
 };
