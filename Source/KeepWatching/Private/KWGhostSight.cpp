@@ -1,7 +1,9 @@
 #include "KWGhostSight.h"
+#include "KWPlayerController.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "ConvexVolume.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -31,6 +33,30 @@ UKWGhostSight::UKWGhostSight()
 {
     PrimaryComponentTick.bCanEverTick = true;
     PrimaryComponentTick.TickGroup = TG_PrePhysics;
+}
+
+void UKWGhostSight::BeginPlay()
+{
+    Super::BeginPlay();
+    // Only the lethal trigger counts. The ghost also has nonlethal movement collision.
+    TInlineComponentArray<UPrimitiveComponent*> Parts;
+    GetOwner()->GetComponents(Parts);
+    for (UPrimitiveComponent* Part : Parts)
+    {
+        if (Part->GetFName() == FName(TEXT("KillCollision")))
+        {
+            Part->OnComponentBeginOverlap.AddUniqueDynamic(this, &UKWGhostSight::OnKillOverlap);
+        }
+    }
+}
+
+void UKWGhostSight::OnKillOverlap(UPrimitiveComponent* Trigger, AActor* OtherActor,
+    UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+    if (OtherActor && Observer.IsValid() && OtherActor == Observer->GetPawn())
+    {
+        ForwardCatch();
+    }
 }
 
 void UKWGhostSight::ObserveFrom(APlayerController* Player)
@@ -136,5 +162,13 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
     {
         AI->StopMovement();
         Ghost->GetCharacterMovement()->StopMovementImmediately();
+    }
+}
+
+void UKWGhostSight::ForwardCatch()
+{
+    if (AKWPlayerController* Player = Cast<AKWPlayerController>(Observer.Get()))
+    {
+        Player->PlayerCaught(Cast<ACharacter>(GetOwner()));
     }
 }

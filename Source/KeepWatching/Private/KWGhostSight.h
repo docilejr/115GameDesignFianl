@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "KWGhostSight.generated.h"
 
+class UPrimitiveComponent;
 class AAIController;
 class ACharacter;
 class APlayerController;
@@ -27,11 +28,20 @@ class UKWGhostSight : public UActorComponent
 
 public:
     UKWGhostSight();
+    UFUNCTION()
+    void ForwardCatch();
+
     void ObserveFrom(APlayerController* Player);
     virtual void TickComponent(float DeltaTime, ELevelTick TickType,
         FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+    virtual void BeginPlay() override;
+
+    UFUNCTION()
+    void OnKillOverlap(UPrimitiveComponent* Trigger, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+        int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
     bool CanSeeMesh(const ACharacter& Ghost, APlayerController& Player) const;
 
     TWeakObjectPtr<APlayerController> Observer;

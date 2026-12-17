@@ -17,6 +17,9 @@ public:
     void Construct(const FArguments& Args);
     void Show(EKWScreen Screen);
     TSharedPtr<SWidget> GetPrimaryFocus() const;
+    virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
+        const FSlateRect& Cull, FSlateWindowElementList& Elements, int32 Layer,
+        const FWidgetStyle& Style, bool bEnabled) const override;
     virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
     virtual FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
