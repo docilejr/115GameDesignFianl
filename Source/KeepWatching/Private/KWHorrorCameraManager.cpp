@@ -17,6 +17,8 @@ void AKWHorrorCameraManager::UpdateCamera(float DeltaTime)
     const AKWPlayerController* Player = Cast<AKWPlayerController>(PCOwner);
     if (Player && Player->GetScreen() == EKWScreen::Playing && Player->GetPawn())
     {
+        HorrorGrade.bOverride_VignetteIntensity = Player->GetEyeFatigue() > 0.f;
+        HorrorGrade.VignetteIntensity = 0.4f + Player->GetEyeFatigue() * 0.6f;
         AddCachedPPBlend(HorrorGrade, 0.75f);
     }
 }

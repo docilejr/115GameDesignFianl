@@ -28,6 +28,30 @@ AKWPlayerController::AKWPlayerController()
     GhostClass = Ghost.Class;
 }
 
+bool AKWPlayerController::InputKey(FKey Key, EInputEvent EventType, float AmountDepressed, bool bGamepad)
+{
+    if (Key == EKeys::Q && Screen == EKWScreen::Playing)
+    {
+        if (EventType == IE_Pressed || EventType == IE_DoubleClick)
+        {
+            bBlinkPressed = true;
+            bBlinkHeld = true;
+        }
+        else if (EventType == IE_Released)
+        {
+            bBlinkHeld = false;
+        }
+    }
+    return Super::InputKey(Key, EventType, AmountDepressed, bGamepad);
+}
+
+void AKWPlayerController::FlushPressedKeys()
+{
+    bBlinkHeld = false;
+    bBlinkPressed = false;
+    Super::FlushPressedKeys();
+}
+
 void AKWPlayerController::SetupInputComponent()
 {
     Super::SetupInputComponent();
@@ -119,7 +143,8 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
         }
         if (GetPawn())
         {
-            Blink.Update(DeltaTime, IsInputKeyDown(EKeys::Q), WasInputKeyJustPressed(EKeys::Q));
+            Blink.Update(DeltaTime, bBlinkHeld, bBlinkPressed);
+            bBlinkPressed = false;
         }
         UpdateGhostProximity(DeltaTime);
         Interaction->Update(*this, DeltaTime);
@@ -240,6 +265,17 @@ bool AKWPlayerController::CanPreviewGrab() const
 {
     return GetWorld() && GetWorld()->WorldType == EWorldType::PIE &&
         (Screen == EKWScreen::Title || Screen == EKWScreen::Paused);
+}
+
+void AKWPlayerController::PreviewBlinkInEditor()
+{
+    if (CanPreviewGrab())
+    {
+        PreviewCountdown = -1.f;
+        Blink = FKWBlink();
+        Blink.OpenSeconds = 15.0;
+        PlayOrResume();
+    }
 }
 
 void AKWPlayerController::PreviewGrabInEditor()

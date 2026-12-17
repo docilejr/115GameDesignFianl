@@ -20,6 +20,8 @@ class AKWPlayerController : public APlayerController
 public:
     AKWPlayerController();
 
+    virtual bool InputKey(FKey Key, EInputEvent EventType, float AmountDepressed, bool bGamepad) override;
+    virtual void FlushPressedKeys() override;
     void PlayerCaught(ACharacter* Catcher);
     float GetGrabFade() const;
     virtual void GetPlayerViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
@@ -27,6 +29,7 @@ public:
 #if WITH_EDITOR
     bool CanPreviewGrab() const;
     void PreviewGrabInEditor();
+    void PreviewBlinkInEditor();
 #endif
     void RestartLevelFromMenu();
     UFUNCTION(BlueprintCallable, Category = "Objectives")
@@ -70,6 +73,8 @@ private:
     TArray<TWeakObjectPtr<AActor>> Ghosts;
     float PreviewCountdown = -1.f;
     FKWBlink Blink;
+    bool bBlinkHeld = false;
+    bool bBlinkPressed = false;
     float GhostProximity = 0.f;
     FDelegateHandle SpawnHandle;
     EKWScreen Screen = EKWScreen::Title;

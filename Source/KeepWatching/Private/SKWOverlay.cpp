@@ -48,6 +48,7 @@ namespace
 void SKWOverlay::Construct(const FArguments& Args)
 {
     Owner = Args._Owner;
+    ForceVolatile(true);
 }
 
 void SKWOverlay::Show(EKWScreen Screen)
@@ -99,8 +100,12 @@ int32 SKWOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
         }
     }
     const int32 LastLayer = SCompoundWidget::OnPaint(Args, Geometry, Cull, Elements, Layer, Style, bEnabled);
-    const float Closure = Owner.IsValid() && Owner->GetScreen() == EKWScreen::Playing
-        ? Owner->GetEyeClosure() : 0.f;
+    if (!Owner.IsValid() || Owner->GetScreen() != EKWScreen::Playing)
+    {
+        return LastLayer;
+    }
+    // Let the lids droop as focus deteriorates, including on low blur quality.
+    const float Closure = FMath::Max(Owner->GetEyeClosure(), 0.25f * Owner->GetEyeFatigue());
     if (Closure <= 0.f)
     {
         return LastLayer;
@@ -218,6 +223,23 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
         Panel->AddSlot().AutoHeight().Padding(0, 7, 0, 0)
         [
             SNew(SButton).ContentPadding(FMargin(18, 7)).HAlign(HAlign_Center)
+            .ButtonColorAndOpacity(FLinearColor(0.09f, 0.23f, 0.26f))
+            .OnClicked_Lambda([this]()
+            {
+                if (Owner.IsValid())
+                {
+                    Owner->PreviewBlinkInEditor();
+                }
+                return FReply::Handled();
+            })
+            [
+                SNew(STextBlock).Text(LOCTEXT("PreviewBlink", "TEST BLINK  /  Q"))
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 14)).ColorAndOpacity(Paper)
+            ]
+        ];
+        Panel->AddSlot().AutoHeight().Padding(0, 7, 0, 0)
+        [
+            SNew(SButton).ContentPadding(FMargin(18, 7)).HAlign(HAlign_Center)
             .ButtonColorAndOpacity(FLinearColor(0.42f, 0.045f, 0.035f))
             .OnClicked_Lambda([this]()
             {
@@ -295,7 +317,7 @@ TSharedRef<SWidget> SKWOverlay::BuildPrompt()
             SNew(SBackgroundBlur).Padding(FMargin(0.f))
             .BlurStrength_Lambda([this]()
             {
-                return Owner.IsValid() ? 8.f * Owner->GetEyeFatigue() : 0.f;
+                return Owner.IsValid() ? 14.f * Owner->GetEyeFatigue() : 0.f;
             })
         ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(8, 0, 8, 50)
