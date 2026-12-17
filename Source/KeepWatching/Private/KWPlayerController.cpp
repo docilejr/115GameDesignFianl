@@ -6,6 +6,7 @@
 #include "KWHorrorCameraManager.h"
 #include "SKWOverlay.h"
 #include "Components/InputComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -86,15 +87,33 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
             if (PreviewCountdown <= 0.f)
             {
                 PreviewCountdown = -1.f;
+                ACharacter* ClosestGhost = nullptr;
+                float BestDistanceSq = MAX_flt;
                 for (const TWeakObjectPtr<AActor>& Entry : Ghosts)
                 {
-                    if (ACharacter* Catcher = Cast<ACharacter>(Entry.Get()))
+                    if (ACharacter* Candidate = Cast<ACharacter>(Entry.Get()))
                     {
-                        PlayerCaught(Catcher);
-                        return;
+                        const float DistanceSq = FVector::DistSquared(GetPawn()->GetActorLocation(), Candidate->GetActorLocation());
+                        if (DistanceSq < BestDistanceSq)
+                        {
+                            BestDistanceSq = DistanceSq;
+                            ClosestGhost = Candidate;
+                        }
                     }
                 }
-                UE_LOG(LogTemp, Error, TEXT("KWPreviewGrab: BP_GhostCharacter missing from the active level"));
+                if (ClosestGhost)
+                {
+                    PlayerCaught(ClosestGhost);
+                    return;
+                }
+                UE_LOG(LogTemp, Warning, TEXT("Grab preview requires BP_GhostCharacter. Open L_School_B."));
+#if WITH_EDITOR
+                if (GEngine && GetWorld()->WorldType == EWorldType::PIE)
+                {
+                    GEngine->AddOnScreenDebugMessage(-1, 6.f, FColor::Yellow,
+                        TEXT("No BP_GhostCharacter found. Open L_School_B and press Play."));
+                }
+#endif
             }
         }
         UpdateGhostProximity(DeltaTime);
@@ -210,6 +229,25 @@ void AKWPlayerController::TogglePauseMenu()
         SetScreen(Screen == EKWScreen::Playing ? EKWScreen::Paused : EKWScreen::Playing);
     }
 }
+
+#if WITH_EDITOR
+bool AKWPlayerController::CanPreviewGrab() const
+{
+    return GetWorld() && GetWorld()->WorldType == EWorldType::PIE &&
+        (Screen == EKWScreen::Title || Screen == EKWScreen::Paused);
+}
+
+void AKWPlayerController::PreviewGrabInEditor()
+{
+    if (!CanPreviewGrab())
+    {
+        return;
+    }
+    // Allow the player camera to update after the title screen releases pause.
+    PlayOrResume();
+    PreviewCountdown = 0.65f;
+}
+#endif
 
 void AKWPlayerController::PlayOrResume()
 {

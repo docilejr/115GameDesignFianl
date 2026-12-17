@@ -71,7 +71,7 @@ struct FKWGrabShot
         // Give the face a small local catch light even in unlit corridors.
         UPointLightComponent* Fill = NewObject<UPointLightComponent>(&Catcher);
         Fill->SetMobility(EComponentMobility::Movable);
-        Fill->SetCastShadow(false);
+        Fill->SetCastShadows(false);
         Fill->SetWorldLocation(Eye - Right * 22.f + FVector::UpVector * 20.f);
         Fill->SetAttenuationRadius(170.f);
         Fill->SetIntensity(42.f);

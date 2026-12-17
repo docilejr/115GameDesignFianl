@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "KWGhostSight.generated.h"
 
+class UPrimitiveComponent;
 class AAIController;
 class ACharacter;
 class APlayerController;

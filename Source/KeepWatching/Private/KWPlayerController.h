@@ -23,6 +23,10 @@ public:
     float GetGrabFade() const;
     virtual void GetPlayerViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
     void PlayOrResume();
+#if WITH_EDITOR
+    bool CanPreviewGrab() const;
+    void PreviewGrabInEditor();
+#endif
     void RestartLevelFromMenu();
     UFUNCTION(BlueprintCallable, Category = "Objectives")
     void PlayerEscaped();

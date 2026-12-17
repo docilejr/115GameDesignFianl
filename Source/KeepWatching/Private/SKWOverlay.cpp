@@ -1,4 +1,4 @@
-#include "SKWOverlay.h"
+﻿#include "SKWOverlay.h"
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
 #include "Fonts/CompositeFont.h"
@@ -180,6 +180,29 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
             .HAlign(HAlign_Center).OnClicked(this, &SKWOverlay::OnPrimary)
             [Label(Action, 17, Ink)]
         ];
+
+#if WITH_EDITOR
+    if (Owner.IsValid() && Owner->CanPreviewGrab())
+    {
+        Panel->AddSlot().AutoHeight().Padding(0, 7, 0, 0)
+        [
+            SNew(SButton).ContentPadding(FMargin(18, 7)).HAlign(HAlign_Center)
+            .ButtonColorAndOpacity(FLinearColor(0.42f, 0.045f, 0.035f))
+            .OnClicked_Lambda([this]()
+            {
+                if (Owner.IsValid())
+                {
+                    Owner->PreviewGrabInEditor();
+                }
+                return FReply::Handled();
+            })
+            [
+                SNew(STextBlock).Text(LOCTEXT("PreviewGrab", "PREVIEW GRAB"))
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 14)).ColorAndOpacity(Paper)
+            ]
+        ];
+    }
+#endif
 
     if (Screen == EKWScreen::Paused)
     {
