@@ -1,10 +1,14 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "4.24",
+	"EngineAssociation": "{1683FBDD-4487-35CA-6E12-78AF4AC23E90}",
 	"Category": "",
 	"Description": "",
 	"Modules": [
-		{ "Name": "KeepWatching", "Type": "Runtime", "LoadingPhase": "Default" }
+		{
+			"Name": "KeepWatching",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
 	],
 	"Plugins": [
 		{
