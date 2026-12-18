@@ -6,6 +6,8 @@
 
 class ACharacter;
 class SKWOverlay;
+class UAnimSequence;
+struct FMinimalViewInfo;
 struct FKWGrabShot;
 class UKWFuseInteraction;
 
@@ -21,6 +23,7 @@ public:
 
     void PlayerCaught(ACharacter* Catcher);
     float GetGrabFade() const;
+    bool GetGrabCamera(FMinimalViewInfo& View) const;
     virtual void GetPlayerViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
     void PlayOrResume();
 #if WITH_EDITOR
@@ -61,6 +64,9 @@ private:
 
     UPROPERTY()
     TSubclassOf<ACharacter> GhostClass;
+
+    UPROPERTY()
+    UAnimSequence* GhostCatchSequence;
 
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;

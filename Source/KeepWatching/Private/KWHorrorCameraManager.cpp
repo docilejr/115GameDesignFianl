@@ -1,5 +1,7 @@
 #include "KWHorrorCameraManager.h"
 #include "KWPlayerController.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 AKWHorrorCameraManager::AKWHorrorCameraManager()
 {
@@ -9,12 +11,63 @@ AKWHorrorCameraManager::AKWHorrorCameraManager()
     HorrorGrade.SceneColorTint = FLinearColor(0.94f, 0.98f, 1.f);
     HorrorGrade.bOverride_GrainIntensity = true;
     HorrorGrade.GrainIntensity = 0.12f;
+
+    GrabPostProcess.bOverride_MotionBlurAmount = true;
+    GrabPostProcess.MotionBlurAmount = 0.f;
+}
+
+void AKWHorrorCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
+{
+    Super::UpdateViewTargetInternal(OutVT, DeltaTime);
+
+    const AKWPlayerController* Player = Cast<AKWPlayerController>(PCOwner);
+    const ACharacter* Character = Cast<ACharacter>(OutVT.Target);
+    if (!Player || !Character || Character != Player->GetPawn() || Player->GetScreen() != EKWScreen::Playing)
+    {
+        return;
+    }
+
+    const UKWCameraMotionSettings& Settings = *GetDefault<UKWCameraMotionSettings>();
+    const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+    const bool bGrounded = Movement->IsMovingOnGround();
+    const float Speed = Character->GetVelocity().Size2D();
+    const float SpeedRatio = FMath::Clamp(Speed / FMath::Max(Movement->GetMaxSpeed(), 1.f), 0.f, 1.f);
+    const float Stride = FMath::SmoothStep(0.f, 1.f, SpeedRatio);
+    const float BlendRate = 1.f / FMath::Max(Settings.BlendDuration, 0.01f);
+    WalkWeight = FMath::FInterpConstantTo(WalkWeight, bGrounded ? Stride : 0.f, DeltaTime, BlendRate);
+    BreathWeight = FMath::FInterpConstantTo(BreathWeight, bGrounded ? 1.f - Stride : 0.f, DeltaTime, BlendRate);
+
+    const float Cycle = 2.f * PI;
+    const float Cadence = Settings.SwayCyclesPerSecond * FMath::Lerp(0.55f, 1.f, SpeedRatio);
+    WalkPhase = FMath::Fmod(WalkPhase + Cycle * Cadence * DeltaTime, Cycle);
+    BreathPhase = FMath::Fmod(BreathPhase + Cycle * Settings.BreathsPerMinute / 60.f * DeltaTime, Cycle);
+
+    // Offset the freshly calculated pawn view before Unreal blends to other cameras.
+    FMinimalViewInfo& View = OutVT.POV;
+    const float Sway = WalkWeight * FMath::Sin(WalkPhase);
+    const float Breath = BreathWeight * FMath::Sin(BreathPhase);
+    View.Location += FRotationMatrix(View.Rotation).GetUnitAxis(EAxis::Y) * (Settings.SwayDistance * Sway);
+    View.Rotation.Roll += Settings.SwayRoll * Sway;
+    View.Location.Z += Settings.BreathHeight * Breath;
+    View.Rotation.Pitch += Settings.BreathPitch * Breath;
 }
 
 void AKWHorrorCameraManager::UpdateCamera(float DeltaTime)
 {
-    Super::UpdateCamera(DeltaTime);
     const AKWPlayerController* Player = Cast<AKWPlayerController>(PCOwner);
+    FMinimalViewInfo GrabView;
+    if (Player && Player->GetGrabCamera(GrabView))
+    {
+        // Apply after level volumes and prevent the inherited camera settings from restoring blur.
+        ClearCachedPPBlends();
+        AddCachedPPBlend(HorrorGrade, 0.75f);
+        AddCachedPPBlend(GrabPostProcess, 1.f);
+        GrabView.PostProcessSettings.bOverride_MotionBlurAmount = false;
+        FillCameraCache(GrabView);
+        return;
+    }
+
+    Super::UpdateCamera(DeltaTime);
     if (Player && Player->GetScreen() == EKWScreen::Playing && Player->GetPawn())
     {
         AddCachedPPBlend(HorrorGrade, 0.75f);

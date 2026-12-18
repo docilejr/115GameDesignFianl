@@ -5,6 +5,7 @@
 #include "KWGhostSight.h"
 #include "KWHorrorCameraManager.h"
 #include "SKWOverlay.h"
+#include "Animation/AnimSequence.h"
 #include "Components/InputComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -25,6 +26,9 @@ AKWPlayerController::AKWPlayerController()
     Interaction = CreateDefaultSubobject<UKWFuseInteraction>(TEXT("FuseInteraction"));
     static ConstructorHelpers::FClassFinder<ACharacter> Ghost(TEXT("/Game/GhostAI/BP_GhostCharacter"));
     GhostClass = Ghost.Class;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> CatchSequence(
+        TEXT("/Game/KeepWatchingArt/Ghost/Ghost_Catch_V2.Ghost_Catch_V2"));
+    GhostCatchSequence = CatchSequence.Object;
 }
 
 void AKWPlayerController::SetupInputComponent()
