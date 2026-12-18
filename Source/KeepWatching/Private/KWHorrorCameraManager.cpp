@@ -1,7 +1,9 @@
 #include "KWHorrorCameraManager.h"
 #include "KWPlayerController.h"
+#include "Camera/CameraComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 
 AKWHorrorCameraManager::AKWHorrorCameraManager()
 {
@@ -16,12 +18,53 @@ AKWHorrorCameraManager::AKWHorrorCameraManager()
     GrabPostProcess.MotionBlurAmount = 0.f;
 }
 
+void AKWHorrorCameraManager::ConfigureLookArm(ACharacter& Character)
+{
+    USpringArmComponent* Arm = LookArm.Get();
+    if (!Arm || Arm->GetOwner() != &Character)
+    {
+        UCameraComponent* Eye = Character.FindComponentByClass<UCameraComponent>();
+        if (!Eye || !Eye->GetAttachParent())
+        {
+            return;
+        }
+
+        Arm = Cast<USpringArmComponent>(Eye->GetAttachParent());
+        if (!Arm)
+        {
+            // Keep the original eye pivot and let the spring arm alone follow control rotation.
+            Arm = NewObject<USpringArmComponent>(&Character);
+            Arm->SetupAttachment(Eye->GetAttachParent(), Eye->GetAttachSocketName());
+            Arm->SetRelativeLocation(Eye->GetRelativeLocation());
+            Arm->TargetArmLength = 0.f;
+            Arm->bDoCollisionTest = false;
+            Arm->bUsePawnControlRotation = true;
+            Arm->bEnableCameraLag = false;
+            Arm->bUseCameraLagSubstepping = true;
+            Arm->CameraLagMaxTimeStep = 1.f / 120.f;
+            Arm->RegisterComponent();
+            Eye->bUsePawnControlRotation = false;
+            Eye->AttachToComponent(Arm, FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+                USpringArmComponent::SocketName);
+        }
+        LookArm = Arm;
+    }
+
+    const UKWCameraMotionSettings& Settings = *GetDefault<UKWCameraMotionSettings>();
+    Arm->bEnableCameraRotationLag = Settings.bSmoothLook;
+    Arm->CameraRotationLagSpeed = Settings.LookRotationLagSpeed;
+}
+
 void AKWHorrorCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
 {
+    const AKWPlayerController* Player = Cast<AKWPlayerController>(PCOwner);
+    ACharacter* Character = Cast<ACharacter>(OutVT.Target);
+    if (Player && Character && Character == Player->GetPawn())
+    {
+        ConfigureLookArm(*Character);
+    }
     Super::UpdateViewTargetInternal(OutVT, DeltaTime);
 
-    const AKWPlayerController* Player = Cast<AKWPlayerController>(PCOwner);
-    const ACharacter* Character = Cast<ACharacter>(OutVT.Target);
     if (!Player || !Character || Character != Player->GetPawn() || Player->GetScreen() != EKWScreen::Playing)
     {
         return;
@@ -44,6 +87,11 @@ void AKWHorrorCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float
 
     // Offset the freshly calculated pawn view before Unreal blends to other cameras.
     FMinimalViewInfo& View = OutVT.POV;
+    // Spring arm quaternion interpolation can bank the horizon on diagonal turns.
+    if (Settings.bSmoothLook && LookArm.IsValid())
+    {
+        View.Rotation.Roll = Character->GetViewRotation().Roll;
+    }
     const float Sway = WalkWeight * FMath::Sin(WalkPhase);
     const float Breath = BreathWeight * FMath::Sin(BreathPhase);
     View.Location += FRotationMatrix(View.Rotation).GetUnitAxis(EAxis::Y) * (Settings.SwayDistance * Sway);

@@ -11,6 +11,14 @@ class UKWCameraMotionSettings : public UDeveloperSettings
     GENERATED_BODY()
 
 public:
+    /** Smooth mouse and controller turns without delaying movement. */
+    UPROPERTY(Config, EditAnywhere, Category="Looking Around")
+    bool bSmoothLook = true;
+
+    /** Higher values follow input more quickly. Lower values give a softer turn. */
+    UPROPERTY(Config, EditAnywhere, Category="Looking Around", meta=(EditCondition="bSmoothLook", ClampMin="1", UIMax="60"))
+    float LookRotationLagSpeed = 24.f;
+
     /** Maximum distance to either side of center, in centimeters. */
     UPROPERTY(Config, EditAnywhere, Category="Walking", meta=(ClampMin="0", UIMax="5", Units="cm"))
     float SwayDistance = 1.2f;
@@ -50,6 +58,9 @@ public:
 
 private:
     virtual void UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime) override;
+    void ConfigureLookArm(ACharacter& Character);
+
+    TWeakObjectPtr<class USpringArmComponent> LookArm;
 
     float WalkPhase = 0.f;
     float BreathPhase = 0.f;
