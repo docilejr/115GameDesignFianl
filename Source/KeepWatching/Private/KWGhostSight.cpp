@@ -90,37 +90,30 @@ bool UKWGhostSight::CanSeeMesh(const ACharacter& Ghost, APlayerController& Playe
         return false;
     }
 
+    // Seen only when part of the body is on screen with nothing blocking the line to the eye.
+    // Render time is not used: occlusion culling is conservative and the camera-feed scene
+    // capture also marks the mesh as drawn, so it reports the ghost as seen through walls.
+    FConvexVolume Frustum;
+    GetViewFrustumBounds(Frustum, View.ComputeViewProjectionMatrix(), true);
     const FVector From = View.ViewOrigin;
-    const FVector Center = Bounds.GetCenter();
     FCollisionQueryParams Sight(SCENE_QUERY_STAT(KWGhostSight), true, Player.GetPawn());
     Sight.AddIgnoredActor(&Ghost);
-    const auto ClearTo = [&](const FVector& Point)
+    const auto Sees = [&](const FVector& Point)
     {
-        return !GetWorld()->LineTraceTestByChannel(From, Point, ECC_Visibility, Sight);
+        return Frustum.IntersectSphere(Point, 0.f) &&
+            !GetWorld()->LineTraceTestByChannel(From, Point, ECC_Visibility, Sight);
     };
-    if (ClearTo(Center))
+    // A door frame may hide the torso with a shoulder or a foot still exposed. Probe the
+    // skeleton's bones, which lie on the body, unlike the corners of its bounding box.
+    // One point alone does not count: a hand clipping through a seam between two wall
+    // pieces would otherwise freeze the ghost while the player sees only the wall.
+    constexpr int32 RequiredPoints = 2;
+    int32 Exposed = Sees(Bounds.GetCenter()) ? 1 : 0;
+    for (int32 Bone = 0; Bone < Mesh->GetNumBones() && Exposed < RequiredPoints; ++Bone)
     {
-        return true;
+        Exposed += Sees(Mesh->GetBoneTransform(Bone).GetLocation()) ? 1 : 0;
     }
-
-    // A door frame may hide the torso with a shoulder or a foot still exposed.
-    // An actual on-screen render also covers narrow openings between the probes.
-    const float DrawTime = Mesh->GetLastRenderTimeOnScreen();
-    if (DrawTime > 0.f && GetWorld()->TimeSeconds - DrawTime <= 0.08f)
-    {
-        return true;
-    }
-    for (int32 Corner = 0; Corner < 8; ++Corner)
-    {
-        const FVector Point((Corner & 1) ? Bounds.Max.X : Bounds.Min.X,
-                            (Corner & 2) ? Bounds.Max.Y : Bounds.Min.Y,
-                            (Corner & 4) ? Bounds.Max.Z : Bounds.Min.Z);
-        if (ClearTo(Point))
-        {
-            return true;
-        }
-    }
-    return false;
+    return Exposed >= RequiredPoints;
 }
 
 void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
