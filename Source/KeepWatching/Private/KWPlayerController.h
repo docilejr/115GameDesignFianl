@@ -8,6 +8,7 @@ class ACharacter;
 class SKWOverlay;
 class UAnimSequence;
 class USoundBase;
+class USoundCue;
 struct FMinimalViewInfo;
 struct FKWGrabShot;
 struct FKWOpeningShot;
@@ -80,6 +81,9 @@ private:
 
     UPROPERTY()
     UAnimSequence* GhostCatchSequence;
+
+    UPROPERTY()
+    USoundCue* GhostCatchCue;
 
     UPROPERTY()
     USoundBase* OpeningWakeSound = nullptr;

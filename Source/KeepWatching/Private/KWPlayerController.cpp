@@ -21,6 +21,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Sound/AmbientSound.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundCue.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UnrealType.h"
 
@@ -33,6 +34,9 @@ AKWPlayerController::AKWPlayerController()
     static ConstructorHelpers::FObjectFinder<UAnimSequence> CatchSequence(
         TEXT("/Game/KeepWatchingArt/Ghost/Ghost_Catch_V2.Ghost_Catch_V2"));
     GhostCatchSequence = CatchSequence.Object;
+    static ConstructorHelpers::FObjectFinder<USoundCue> CatchCue(
+        TEXT("/Game/KeepWatchingArt/Audio/KW-laugh_Cue.KW-laugh_Cue"));
+    GhostCatchCue = CatchCue.Object;
     static ConstructorHelpers::FObjectFinder<USoundBase> WakeSound(
         TEXT("/Game/KeepWatchingArt/Audio/KW-wake.KW-wake"));
     OpeningWakeSound = WakeSound.Object;

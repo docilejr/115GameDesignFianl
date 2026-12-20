@@ -2,6 +2,7 @@
 #include "KWGameInstance.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,6 +13,10 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundCue.h"
+#include "UObject/ConstructorHelpers.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
@@ -28,6 +33,7 @@ namespace
     constexpr float CloseUpStartFOV = 70.f;
     constexpr float CloseUpEndFOV = 48.f;
     constexpr float CloseUpFill = 0.8f; // Share of the screen the box fills when the repair completes.
+    constexpr float RepairAudioStartDelay = 0.5f;
 
     bool IsGreyboxFuse(const AActor& Actor)
     {
@@ -123,6 +129,16 @@ float KWFuseView::CloseUpDistance(float HalfWidth, float HalfHeight, float FOV, 
     const float TanX = FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f));
     const float TanY = TanX / FMath::Max(Aspect, 0.1f);
     return FMath::Max(HalfWidth / (Fill * TanX), HalfHeight / (Fill * TanY));
+}
+
+UKWFuseInteraction::UKWFuseInteraction()
+{
+    static ConstructorHelpers::FObjectFinder<USoundCue> GeneratorCue(
+        TEXT("/Game/KeepWatchingArt/Audio/KW-generator-running_Cue.KW-generator-running_Cue"));
+    GeneratorRunningCue = GeneratorCue.Object;
+    static ConstructorHelpers::FObjectFinder<USoundBase> GenFixSound(
+        TEXT("/Game/KeepWatchingArt/Audio/KW-genfix_Cue.KW-genfix_Cue"));
+    RepairLoopSound = GenFixSound.Object;
 }
 
 const FKWFuseFacing& UKWFuseInteraction::GetFacing(AActor& Box) const
@@ -227,6 +243,18 @@ void UKWFuseInteraction::Update(APlayerController& Player, float DeltaSeconds)
             ShowPawnMeshes();
         }
     }
+    if (RepairAudioDelay >= 0.f)
+    {
+        RepairAudioDelay -= DeltaSeconds;
+        if (RepairAudioDelay <= 0.f)
+        {
+            RepairAudioDelay = -1.f;
+            if (AActor* Box = Held.Get())
+            {
+                PlayRepairAudio(*Box);
+            }
+        }
+    }
 
     if (Held.IsValid() && IsGreyboxFuse(*Held.Get()))
     {
@@ -243,9 +271,12 @@ void UKWFuseInteraction::Update(APlayerController& Player, float DeltaSeconds)
             AStaticMeshActor* Repaired = Cast<AStaticMeshActor>(Held.Get());
             Held.Reset();
             Focus.Reset();
+            StopRepairAudio();
             EndCloseUp();
             ++RepairedCount;
             FeedbackSeconds = HasRestoredPower() ? 4.f : 1.25f;
+            UGameplayStatics::SpawnSoundAttached(GeneratorRunningCue, Repaired->GetStaticMeshComponent(), NAME_None,
+                GetFacing(*Repaired).Center, EAttachLocation::KeepWorldPosition, true);
             if (UKWGameInstance* Game = Player.GetGameInstance<UKWGameInstance>())
             {
                 // The Level Blueprint lights each box up from here.
@@ -311,6 +342,7 @@ void UKWFuseInteraction::Press(APlayerController& Player)
             Target->ProcessEvent(Target->FindFunctionChecked(TEXT("StartInteract")), nullptr);
         }
     }
+    StartRepairAudio();
 }
 
 void UKWFuseInteraction::Release(bool bCancelPawnHold)
@@ -323,6 +355,7 @@ void UKWFuseInteraction::Release(bool bCancelPawnHold)
             Target->ProcessEvent(Target->FindFunctionChecked(TEXT("StopInteract")), nullptr);
         }
     }
+    StopRepairAudio();
     EndCloseUp();
     Held.Reset();
     bPawnOwnsHold = false;
@@ -454,6 +487,46 @@ void UKWFuseInteraction::EndCloseUp()
     ShowPawnIn = CloseUpBlendOut;
     CloseUpPlayer.Reset();
     LockedPawn.Reset();
+}
+
+void UKWFuseInteraction::StartRepairAudio()
+{
+    StopRepairAudio();
+    if (RepairLoopSound)
+    {
+        RepairAudioDelay = RepairAudioStartDelay;
+    }
+}
+
+void UKWFuseInteraction::PlayRepairAudio(AActor& Box)
+{
+    if (!RepairLoopSound)
+    {
+        return;
+    }
+    USceneComponent* AttachTo = Box.GetRootComponent();
+    FVector Location = Box.GetActorLocation();
+    if (const AStaticMeshActor* MeshActor = Cast<AStaticMeshActor>(&Box))
+    {
+        AttachTo = MeshActor->GetStaticMeshComponent();
+        Location = GetFacing(Box).Center;
+    }
+    if (AttachTo)
+    {
+        RepairAudio = UGameplayStatics::SpawnSoundAttached(
+            RepairLoopSound, AttachTo, NAME_None, Location,
+            EAttachLocation::KeepWorldPosition, true, 1.f, 1.f, 0.f, nullptr, nullptr, true);
+    }
+}
+
+void UKWFuseInteraction::StopRepairAudio()
+{
+    RepairAudioDelay = -1.f;
+    if (UAudioComponent* Audio = RepairAudio.Get())
+    {
+        Audio->FadeOut(0.08f, 0.f);
+    }
+    RepairAudio.Reset();
 }
 
 void UKWFuseInteraction::ShowPawnMeshes()

@@ -7,7 +7,10 @@
 class ACameraActor;
 class APawn;
 class APlayerController;
+class UAudioComponent;
 class UMeshComponent;
+class USoundBase;
+class USoundCue;
 class USpotLightComponent;
 class UStaticMeshComponent;
 
@@ -39,6 +42,7 @@ class UKWFuseInteraction : public UActorComponent
     GENERATED_BODY()
 
 public:
+    UKWFuseInteraction();
     void InitializeFlashlight(APawn& Pawn);
     AActor* GetGroundFlashlight() const { return GroundFlashlight.Get(); }
     void Update(APlayerController& Player, float DeltaSeconds);
@@ -58,7 +62,19 @@ private:
     const FKWFuseFacing& GetFacing(AActor& Box) const;
     void BeginCloseUp(APlayerController& Player, AActor& Box);
     void EndCloseUp();
+    void StartRepairAudio();
+    void PlayRepairAudio(AActor& Box);
+    void StopRepairAudio();
     void ShowPawnMeshes();
+
+    UPROPERTY()
+    USoundCue* GeneratorRunningCue;
+
+    UPROPERTY()
+    USoundBase* RepairLoopSound = nullptr;
+
+    TWeakObjectPtr<UAudioComponent> RepairAudio;
+    float RepairAudioDelay = -1.f;
 
     TWeakObjectPtr<AActor> Focus;
     TWeakObjectPtr<AActor> Held;

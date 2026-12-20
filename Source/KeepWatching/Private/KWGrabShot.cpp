@@ -11,6 +11,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/HUD.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundCue.h"
 
 namespace
 {
@@ -151,6 +153,8 @@ void AKWPlayerController::PlayerCaught(ACharacter* Catcher)
     Interaction->LeaveGameplay();
     FlushPressedKeys();
     SetPause(true);
+    // Play as a UI sound so the laugh continues through the paused grab shot.
+    UGameplayStatics::PlaySound2D(this, GhostCatchCue);
     if (AHUD* GameHUD = GetHUD())
     {
         GameHUD->bShowHUD = false;
