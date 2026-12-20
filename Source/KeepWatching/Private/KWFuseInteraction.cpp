@@ -3,10 +3,12 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -18,6 +20,7 @@ namespace
     constexpr float Reach = 250.f;
     constexpr float RepairSeconds = 5.f;
     const FName ObjectiveTag(TEXT("KW_Objectives"));
+    const FName FlashlightTag(TEXT("KW_FlashlightPickup"));
 
     // The view eases in to the box on E, then keeps pushing in until the repair completes.
     constexpr float CloseUpBlendIn = 0.8f;
@@ -131,6 +134,51 @@ const FKWFuseFacing& UKWFuseInteraction::GetFacing(AActor& Box) const
     return FacingByBox.Add(&Box, MeasureFuse(Box, *GetWorld()));
 }
 
+void UKWFuseInteraction::InitializeFlashlight(APawn& Pawn)
+{
+    FlashlightMesh.Reset();
+    FlashlightLight.Reset();
+    const UStaticMesh* PickupMesh = nullptr;
+    for (TActorIterator<AStaticMeshActor> It(Pawn.GetWorld()); It; ++It)
+    {
+        if (It->ActorHasTag(FlashlightTag))
+        {
+            GroundFlashlight = *It;
+            PickupMesh = It->GetStaticMeshComponent()->GetStaticMesh();
+            break;
+        }
+    }
+    if (!PickupMesh)
+    {
+        return;
+    }
+
+    TInlineComponentArray<UStaticMeshComponent*> Meshes(&Pawn);
+    for (UStaticMeshComponent* Mesh : Meshes)
+    {
+        const UCameraComponent* Camera = Cast<UCameraComponent>(Mesh->GetAttachParent());
+        if (Mesh->GetStaticMesh() != PickupMesh || !Camera)
+        {
+            continue;
+        }
+
+        FlashlightMesh = Mesh;
+        Mesh->SetHiddenInGame(!bFlashlightPickedUp);
+        TInlineComponentArray<USpotLightComponent*> Lights(&Pawn);
+        for (USpotLightComponent* Light : Lights)
+        {
+            if (Light->GetAttachParent() == Camera)
+            {
+                FlashlightLight = Light;
+                Light->SetHiddenInGame(!bFlashlightPickedUp);
+                Light->SetVisibility(false);
+                break;
+            }
+        }
+        break;
+    }
+}
+
 AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
 {
     APawn* Pawn = Player.GetPawn();
@@ -152,6 +200,10 @@ AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
     if (!Target)
     {
         return nullptr;
+    }
+    if (Target == GroundFlashlight.Get())
+    {
+        return !bFlashlightPickedUp && FlashlightMesh.IsValid() ? Target : nullptr;
     }
     if (IsGreyboxFuse(*Target))
     {
@@ -222,6 +274,26 @@ void UKWFuseInteraction::Press(APlayerController& Player)
     AActor* Target = Focus.Get();
     if (!Target || Held.IsValid())
     {
+        return;
+    }
+    if (HasFlashlightPrompt())
+    {
+        bFlashlightPickedUp = true;
+        FlashlightMesh->SetHiddenInGame(false);
+        if (USpotLightComponent* Light = FlashlightLight.Get())
+        {
+            Light->SetHiddenInGame(false);
+            Light->SetVisibility(false);
+        }
+        TArray<AActor*> AttachedActors;
+        Target->GetAttachedActors(AttachedActors);
+        for (AActor* Attached : AttachedActors)
+        {
+            Attached->SetActorHiddenInGame(true);
+        }
+        Target->SetActorEnableCollision(false);
+        Target->SetActorHiddenInGame(true);
+        Focus.Reset();
         return;
     }
     Held = Target;

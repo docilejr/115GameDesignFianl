@@ -103,15 +103,15 @@ void AKWHorrorCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float
 void AKWHorrorCameraManager::UpdateCamera(float DeltaTime)
 {
     const AKWPlayerController* Player = Cast<AKWPlayerController>(PCOwner);
-    FMinimalViewInfo GrabView;
-    if (Player && Player->GetGrabCamera(GrabView))
+    FMinimalViewInfo ShotView;
+    if (Player && (Player->GetOpeningCamera(ShotView) || Player->GetGrabCamera(ShotView)))
     {
         // Apply after level volumes and prevent the inherited camera settings from restoring blur.
         ClearCachedPPBlends();
         AddCachedPPBlend(HorrorGrade, 0.75f);
         AddCachedPPBlend(GrabPostProcess, 1.f);
-        GrabView.PostProcessSettings.bOverride_MotionBlurAmount = false;
-        FillCameraCache(GrabView);
+        ShotView.PostProcessSettings.bOverride_MotionBlurAmount = false;
+        FillCameraCache(ShotView);
         return;
     }
 

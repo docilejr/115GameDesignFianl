@@ -1,6 +1,7 @@
 ﻿#include "SKWOverlay.h"
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Fonts/CompositeFont.h"
 #include "Rendering/DrawElements.h"
 #include "InputCoreTypes.h"
@@ -42,6 +43,23 @@ namespace
     {
         return FCoreStyle::Get().GetBrush("WhiteBrush");
     }
+
+    const FButtonStyle& TitleButtonStyle()
+    {
+        static const FButtonStyle Style = FButtonStyle()
+            .SetNormal(FSlateColorBrush(FLinearColor(0.028f, 0.038f, 0.042f, 0.86f)))
+            .SetHovered(FSlateColorBrush(FLinearColor(0.23f, 0.129f, 0.061f)))
+            .SetPressed(FSlateColorBrush(FLinearColor(0.13f, 0.074f, 0.036f)))
+            .SetNormalPadding(FMargin(0.f))
+            .SetPressedPadding(FMargin(0.f));
+        return Style;
+    }
+
+    TSharedRef<SButton> TitleButton(const FText& Text, const FOnClicked& OnClicked, FLinearColor Color = Paper)
+    {
+        return SNew(SButton).ButtonStyle(&TitleButtonStyle()).ContentPadding(FMargin(19, 7))
+            .HAlign(HAlign_Left).OnClicked(OnClicked)[Label(Text, 28, Color)];
+    }
 }
 
 void SKWOverlay::Construct(const FArguments& Args)
@@ -52,21 +70,54 @@ void SKWOverlay::Construct(const FArguments& Args)
 void SKWOverlay::Show(EKWScreen Screen)
 {
     Primary.Reset();
+    SetRenderOpacity(1.f);
+    if (Screen == EKWScreen::Opening)
+    {
+        // Keep the title visible while the cutscene fades the overlay out.
+        SetVisibility(EVisibility::HitTestInvisible);
+        return;
+    }
     if (Screen == EKWScreen::Grabbing)
     {
         SetVisibility(EVisibility::HitTestInvisible);
         ChildSlot[SNew(SBox)];
         return;
     }
-    const bool bPlaying = Screen == EKWScreen::Playing;
-    SetVisibility(bPlaying ? EVisibility::HitTestInvisible : EVisibility::Visible);
-    ChildSlot[bPlaying ? BuildPrompt() : BuildMenu(Screen)];
+    if (Screen == EKWScreen::Title || Screen == EKWScreen::TitleSettings)
+    {
+        SetVisibility(EVisibility::Visible);
+        ChildSlot[BuildTitle(Screen == EKWScreen::TitleSettings)];
+    }
+    else
+    {
+        const bool bPlaying = Screen == EKWScreen::Playing;
+        SetVisibility(bPlaying ? EVisibility::HitTestInvisible : EVisibility::Visible);
+        ChildSlot[bPlaying ? BuildPrompt() : BuildMenu(Screen)];
+    }
 }
 
 int32 SKWOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
     const FSlateRect& Cull, FSlateWindowElementList& Elements, int32 Layer,
     const FWidgetStyle& Style, bool bEnabled) const
 {
+    if (Owner.IsValid() && (Owner->GetScreen() == EKWScreen::Title ||
+        Owner->GetScreen() == EKWScreen::TitleSettings || Owner->GetScreen() == EKWScreen::Opening))
+    {
+        const float Opacity = Style.GetColorAndOpacityTint().A;
+        if (Opacity <= 0.f)
+        {
+            return Layer;
+        }
+
+        const float Width = Geometry.GetLocalSize().X;
+        TArray<FSlateGradientStop> Stops;
+        Stops.Emplace(FVector2D::ZeroVector, FLinearColor(0.f, 0.f, 0.f, 0.76f * Opacity));
+        Stops.Emplace(FVector2D(Width * 0.28f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.34f * Opacity));
+        Stops.Emplace(FVector2D(Width * 0.58f, 0.f), FLinearColor::Transparent);
+        Stops.Emplace(FVector2D(Width, 0.f), FLinearColor::Transparent);
+        FSlateDrawElement::MakeGradient(Elements, Layer++, Geometry.ToPaintGeometry(),
+            Stops, Orient_Vertical, ESlateDrawEffect::None);
+    }
     if (Owner.IsValid() && (Owner->GetScreen() == EKWScreen::Grabbing || Owner->GetScreen() == EKWScreen::Caught))
     {
         const float Fade = Owner->GetGrabFade();
@@ -107,13 +158,17 @@ TSharedPtr<SWidget> SKWOverlay::GetPrimaryFocus() const
 
 FReply SKWOverlay::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-    // Clicking the backdrop keeps keyboard focus inside the paused menu.
+    // Clicking the backdrop keeps keyboard focus inside the menu.
     return Primary.IsValid() ? FReply::Handled().SetUserFocus(Primary.ToSharedRef(), EFocusCause::Mouse)
                              : SCompoundWidget::OnMouseButtonDown(Geometry, Event);
 }
 
 FReply SKWOverlay::OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+    if (Owner.IsValid() && Owner->GetScreen() == EKWScreen::TitleSettings && Event.GetKey() == EKeys::Escape)
+    {
+        return Event.IsRepeat() ? FReply::Handled() : OnTitleSettings();
+    }
     if (Owner.IsValid() && Owner->GetScreen() == EKWScreen::Paused &&
         (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::P))
     {
@@ -151,17 +206,89 @@ FReply SKWOverlay::OnRestart()
     return FReply::Handled();
 }
 
+FReply SKWOverlay::OnTitleSettings()
+{
+    if (Owner.IsValid())
+    {
+        Owner->ToggleTitleSettings();
+    }
+    return FReply::Handled();
+}
+
+FReply SKWOverlay::OnQuit()
+{
+    if (Owner.IsValid())
+    {
+        Owner->QuitFromTitle();
+    }
+    return FReply::Handled();
+}
+
+TSharedRef<SWidget> SKWOverlay::BuildTitle(bool bSettings)
+{
+    TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox);
+    if (bSettings)
+    {
+        Panel->AddSlot().AutoHeight()
+        [
+            Label(LOCTEXT("Settings", "設定"), 28, Amber)
+        ];
+        const TSharedRef<SSlider> Slider = AddVolumeControl(*Panel, 21, 16);
+        Slider->SetRequiresControllerLock(false);
+        Primary = Slider;
+        Panel->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
+        [
+            TitleButton(LOCTEXT("Back", "返回"), FOnClicked::CreateSP(this, &SKWOverlay::OnTitleSettings))
+        ];
+    }
+    else
+    {
+        const TSharedRef<SButton> Start = TitleButton(LOCTEXT("StartOption", "開始"),
+            FOnClicked::CreateSP(this, &SKWOverlay::OnPrimary), Amber);
+        Primary = Start;
+        Panel->AddSlot().AutoHeight()[Start];
+        Panel->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+        [
+            TitleButton(LOCTEXT("Settings", "設定"), FOnClicked::CreateSP(this, &SKWOverlay::OnTitleSettings))
+        ];
+        Panel->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+        [
+            TitleButton(LOCTEXT("Quit", "退出"), FOnClicked::CreateSP(this, &SKWOverlay::OnQuit))
+        ];
+    }
+
+    return SNew(SOverlay)
+        + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(50, 36, 24, 0)
+        [
+            SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    Label(LOCTEXT("School", "校舍"), 21, Amber)
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(STextBlock).Text(LOCTEXT("Title", "KEEP WATCHING"))
+                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 54)).ColorAndOpacity(Paper)
+                    .ShadowOffset(FVector2D(1, 2)).ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.75f))
+                ]
+            ]
+        ]
+        + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(50, 0, 24, 40)
+        [
+            SNew(SBox).WidthOverride(244)[Panel]
+        ];
+}
+
 TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
 {
-    const bool bTitle = Screen == EKWScreen::Title;
     const bool bCaught = Screen == EKWScreen::Caught;
     const bool bEscaped = Screen == EKWScreen::Escaped;
     const FText Restart = LOCTEXT("Restart", "重新開始");
-    const FText Heading = bTitle ? LOCTEXT("School", "校舍") :
-        bCaught ? LOCTEXT("Caught", "你被抓住了") :
+    const FText Heading = bCaught ? LOCTEXT("Caught", "你被抓住了") :
         bEscaped ? LOCTEXT("Escaped", "逃離成功") : LOCTEXT("Pause", "遊戲暫停");
-    const FText Action = bTitle ? LOCTEXT("Start", "開始遊戲") :
-        ((bCaught || bEscaped) ? Restart : LOCTEXT("Resume", "繼續遊戲"));
+    const FText Action = (bCaught || bEscaped) ? Restart : LOCTEXT("Resume", "繼續遊戲");
 
     TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox)
         + SVerticalBox::Slot().AutoHeight()
@@ -214,27 +341,7 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
         ];
     }
 
-    Panel->AddSlot().AutoHeight().Padding(0, 22, 0, 3)
-    [
-        SNew(SHorizontalBox)
-        + SHorizontalBox::Slot().FillWidth(1)[Label(LOCTEXT("Volume", "主音量"), 13, Paper)]
-        + SHorizontalBox::Slot().AutoWidth()
-        [
-            SNew(STextBlock).Font(UIFont(13)).ColorAndOpacity(Muted)
-            .Text_Lambda([this] { return FText::AsPercent(Owner.IsValid() ? Owner->GetMasterVolume() : 0.f); })
-        ]
-    ];
-    Panel->AddSlot().AutoHeight()
-    [
-        SNew(SBox).HeightOverride(24)
-        [
-            SNew(SSlider).StepSize(0.05f).SliderHandleColor(Amber).SliderBarColor(Muted)
-            .Value_Lambda([this] { return Owner.IsValid() ? Owner->GetMasterVolume() : 0.f; })
-            .OnValueChanged_Lambda([this](float V) { if (Owner.IsValid()) Owner->ChangeMasterVolume(V); })
-            .OnMouseCaptureEnd_Lambda([this] { if (Owner.IsValid()) Owner->SaveMasterVolume(); })
-            .OnControllerCaptureEnd_Lambda([this] { if (Owner.IsValid()) Owner->SaveMasterVolume(); })
-        ]
-    ];
+    AddVolumeControl(*Panel, 13, 22);
     Panel->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
     [
         Label(LOCTEXT("Controls", "WASD 移動   ·   E 互動   ·   Esc / P 暫停"), 12, Muted)
@@ -254,6 +361,31 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
                 ]
             ]
         ];
+}
+
+TSharedRef<SSlider> SKWOverlay::AddVolumeControl(SVerticalBox& Panel, int32 TextSize, float TopPadding)
+{
+    Panel.AddSlot().AutoHeight().Padding(0, TopPadding, 0, 3)
+    [
+        SNew(SHorizontalBox)
+        + SHorizontalBox::Slot().FillWidth(1)[Label(LOCTEXT("Volume", "主音量"), TextSize, Paper)]
+        + SHorizontalBox::Slot().AutoWidth()
+        [
+            SNew(STextBlock).Font(UIFont(TextSize)).ColorAndOpacity(Muted)
+            .Text_Lambda([this] { return FText::AsPercent(Owner.IsValid() ? Owner->GetMasterVolume() : 0.f); })
+        ]
+    ];
+    const TSharedRef<SSlider> Slider = SNew(SSlider)
+        .StepSize(0.05f).SliderHandleColor(Amber).SliderBarColor(Muted)
+        .Value_Lambda([this] { return Owner.IsValid() ? Owner->GetMasterVolume() : 0.f; })
+        .OnValueChanged_Lambda([this](float V) { if (Owner.IsValid()) Owner->ChangeMasterVolume(V); })
+        .OnMouseCaptureEnd_Lambda([this] { if (Owner.IsValid()) Owner->SaveMasterVolume(); })
+        .OnControllerCaptureEnd_Lambda([this] { if (Owner.IsValid()) Owner->SaveMasterVolume(); });
+    Panel.AddSlot().AutoHeight()
+    [
+        SNew(SBox).HeightOverride(24)[Slider]
+    ];
+    return Slider;
 }
 
 TSharedRef<SWidget> SKWOverlay::BuildPrompt()
@@ -290,6 +422,10 @@ TSharedRef<SWidget> SKWOverlay::BuildPrompt()
                                 return FText::GetEmpty();
                             }
                             const UKWFuseInteraction& Repair = Owner->GetInteraction();
+                            if (Repair.HasFlashlightPrompt())
+                            {
+                                return LOCTEXT("PickUpFlashlight", "撿起手電筒");
+                            }
                             if (Repair.HasPrompt())
                             {
                                 return LOCTEXT("Hold", "長按修復配電箱");
@@ -306,7 +442,8 @@ TSharedRef<SWidget> SKWOverlay::BuildPrompt()
                 + SVerticalBox::Slot().AutoHeight()
                 [
                     SNew(SBox).HeightOverride(5)
-                    .Visibility_Lambda([this] { return Owner.IsValid() && Owner->GetInteraction().GetProgress() > 0.f
+                    .Visibility_Lambda([this] { return Owner.IsValid() && !Owner->GetInteraction().HasFlashlightPrompt() &&
+                        Owner->GetInteraction().GetProgress() > 0.f
                         ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
                     [
                         SNew(SProgressBar).FillColorAndOpacity(Amber)

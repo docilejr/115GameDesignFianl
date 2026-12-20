@@ -17,6 +17,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/HUD.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UnrealType.h"
 
@@ -40,10 +41,14 @@ void AKWPlayerController::SetupInputComponent()
     InputComponent->BindAction("KWInteract", IE_Released, this, &AKWPlayerController::EndInteract).bConsumeInput = false;
 }
 
-void AKWPlayerController::BeginPlay()
+void AKWPlayerController::SetPawn(APawn* InPawn)
 {
-    Super::BeginPlay();
-    TryInitialize();
+    const bool bPawnChanged = GetPawn() != InPawn;
+    Super::SetPawn(InPawn);
+    if (bPawnChanged && InPawn)
+    {
+        Interaction->InitializeFlashlight(*InPawn);
+    }
 }
 
 void AKWPlayerController::TryInitialize()
@@ -72,7 +77,15 @@ void AKWPlayerController::TryInitialize()
     Game->ApplyVolume(GetWorld());
     const bool bPreview = !Game->bRestarting && FParse::Param(FCommandLine::Get(), TEXT("KWPreviewGrab"));
     PreviewCountdown = bPreview ? 1.25f : -1.f;
-    SetScreen((Game->bRestarting || bPreview) ? EKWScreen::Playing : EKWScreen::Title);
+    if (Game->bRestarting || bPreview)
+    {
+        SetScreen(EKWScreen::Playing);
+    }
+    else
+    {
+        PrepareOpening();
+        SetScreen(EKWScreen::Title);
+    }
     Game->bRestarting = false;
 }
 
@@ -81,7 +94,8 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
     Super::PlayerTick(DeltaTime);
     if (!Overlay.IsValid())
     {
-        TryInitialize(); // A local player or viewport may arrive after BeginPlay in PIE.
+        // The first player tick has a viewport, a possessed pawn and its Blueprint HUD.
+        TryInitialize();
     }
     if (Overlay.IsValid() && Screen == EKWScreen::Playing)
     {
@@ -127,6 +141,7 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 
 void AKWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    FinishOpening();
     if (GrabTicker.IsValid())
     {
         FTicker::GetCoreTicker().RemoveTicker(GrabTicker);
@@ -200,19 +215,23 @@ void AKWPlayerController::SetScreen(EKWScreen NewScreen)
 {
     Screen = NewScreen;
     const bool bPlaying = Screen == EKWScreen::Playing;
-    if (!bPlaying)
+    if (bPlaying)
+    {
+        FinishOpening();
+    }
+    else
     {
         Interaction->LeaveGameplay();
     }
     SetPause(!bPlaying);
     FlushPressedKeys();
-    bShowMouseCursor = !bPlaying;
+    bShowMouseCursor = !bPlaying && Screen != EKWScreen::Opening;
     if (AHUD* HUD = GetHUD())
     {
         HUD->bShowHUD = bPlaying;
     }
     Overlay->Show(Screen);
-    if (bPlaying)
+    if (bPlaying || Screen == EKWScreen::Opening)
     {
         SetInputMode(FInputModeGameOnly());
         SaveMasterVolume();
@@ -238,7 +257,7 @@ void AKWPlayerController::TogglePauseMenu()
 bool AKWPlayerController::CanPreviewGrab() const
 {
     return GetWorld() && GetWorld()->WorldType == EWorldType::PIE &&
-        (Screen == EKWScreen::Title || Screen == EKWScreen::Paused);
+        Screen == EKWScreen::Paused;
 }
 
 void AKWPlayerController::PreviewGrabInEditor()
@@ -247,17 +266,43 @@ void AKWPlayerController::PreviewGrabInEditor()
     {
         return;
     }
-    // Allow the player camera to update after the title screen releases pause.
-    PlayOrResume();
+    // Allow the player camera to update after the pause menu closes.
+    SetScreen(EKWScreen::Playing);
     PreviewCountdown = 0.65f;
 }
 #endif
 
 void AKWPlayerController::PlayOrResume()
 {
-    if (Screen == EKWScreen::Title || Screen == EKWScreen::Paused)
+    if (Screen == EKWScreen::Title && Opening.IsValid())
+    {
+        StartOpening();
+    }
+    else if (Screen == EKWScreen::Title || Screen == EKWScreen::Paused)
     {
         SetScreen(EKWScreen::Playing);
+    }
+}
+
+void AKWPlayerController::ToggleTitleSettings()
+{
+    if (Screen == EKWScreen::Title)
+    {
+        SetScreen(EKWScreen::TitleSettings);
+    }
+    else if (Screen == EKWScreen::TitleSettings)
+    {
+        SaveMasterVolume();
+        SetScreen(EKWScreen::Title);
+    }
+}
+
+void AKWPlayerController::QuitFromTitle()
+{
+    if (Screen == EKWScreen::Title)
+    {
+        SaveMasterVolume();
+        UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
     }
 }
 

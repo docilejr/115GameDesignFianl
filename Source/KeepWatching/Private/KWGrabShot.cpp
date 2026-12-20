@@ -212,7 +212,7 @@ bool AKWPlayerController::GetGrabCamera(FMinimalViewInfo& View) const
 void AKWPlayerController::GetPlayerViewPoint(FVector& OutLocation, FRotator& OutRotation) const
 {
     FMinimalViewInfo View;
-    if (GetGrabCamera(View))
+    if (GetOpeningCamera(View) || GetGrabCamera(View))
     {
         OutLocation = View.Location;
         OutRotation = View.Rotation;

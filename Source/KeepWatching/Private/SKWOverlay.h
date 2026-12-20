@@ -4,7 +4,8 @@
 #include "Widgets/SCompoundWidget.h"
 
 class AKWPlayerController;
-class SButton;
+class SSlider;
+class SVerticalBox;
 enum class EKWScreen : uint8;
 
 class SKWOverlay : public SCompoundWidget
@@ -24,11 +25,15 @@ public:
     virtual FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
 private:
+    TSharedRef<SWidget> BuildTitle(bool bSettings);
     TSharedRef<SWidget> BuildMenu(EKWScreen Screen);
     TSharedRef<SWidget> BuildPrompt();
+    TSharedRef<SSlider> AddVolumeControl(SVerticalBox& Panel, int32 TextSize, float TopPadding);
     FReply OnPrimary();
     FReply OnRestart();
+    FReply OnTitleSettings();
+    FReply OnQuit();
 
     TWeakObjectPtr<AKWPlayerController> Owner;
-    TSharedPtr<SButton> Primary;
+    TSharedPtr<SWidget> Primary;
 };

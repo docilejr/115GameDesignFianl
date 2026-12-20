@@ -9,9 +9,10 @@ class SKWOverlay;
 class UAnimSequence;
 struct FMinimalViewInfo;
 struct FKWGrabShot;
+struct FKWOpeningShot;
 class UKWFuseInteraction;
 
-enum class EKWScreen : uint8 { Title, Playing, Paused, Grabbing, Caught, Escaped, Restarting };
+enum class EKWScreen : uint8 { Title, TitleSettings, Opening, Playing, Paused, Grabbing, Caught, Escaped, Restarting };
 
 UCLASS()
 class AKWPlayerController : public APlayerController
@@ -24,8 +25,12 @@ public:
     void PlayerCaught(ACharacter* Catcher);
     float GetGrabFade() const;
     bool GetGrabCamera(FMinimalViewInfo& View) const;
+    bool GetOpeningCamera(FMinimalViewInfo& View) const;
     virtual void GetPlayerViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
+    virtual void SetPawn(APawn* InPawn) override;
     void PlayOrResume();
+    void ToggleTitleSettings();
+    void QuitFromTitle();
 #if WITH_EDITOR
     bool CanPreviewGrab() const;
     void PreviewGrabInEditor();
@@ -42,7 +47,6 @@ public:
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
 
 protected:
-    virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void SetupInputComponent() override;
@@ -54,6 +58,13 @@ private:
     void RegisterGhost(AActor* Actor);
     void BeginInteract();
     void EndInteract();
+
+    void PrepareOpening();
+    void StartOpening();
+    void FinishOpening();
+    bool TickOpening(float DeltaSeconds);
+    TSharedPtr<FKWOpeningShot> Opening;
+    FDelegateHandle OpeningTicker;
 
     bool TickGrab(float DeltaSeconds);
     TSharedPtr<FKWGrabShot> Grab;

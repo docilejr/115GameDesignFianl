@@ -6,7 +6,7 @@ public class KeepWatching : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PrivateDependencyModuleNames.AddRange(new[] {
-            "Core", "CoreUObject", "Engine", "AIModule", "InputCore", "Slate", "SlateCore"
+            "Core", "CoreUObject", "Engine", "AIModule", "InputCore", "Slate", "SlateCore", "UMG"
         });
     }
 }

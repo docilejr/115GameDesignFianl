@@ -8,6 +8,8 @@ class ACameraActor;
 class APawn;
 class APlayerController;
 class UMeshComponent;
+class USpotLightComponent;
+class UStaticMeshComponent;
 
 namespace KWFuseView
 {
@@ -37,11 +39,14 @@ class UKWFuseInteraction : public UActorComponent
     GENERATED_BODY()
 
 public:
+    void InitializeFlashlight(APawn& Pawn);
+    AActor* GetGroundFlashlight() const { return GroundFlashlight.Get(); }
     void Update(APlayerController& Player, float DeltaSeconds);
     void Press(APlayerController& Player);
     void Release(bool bCancelPawnHold = false);
     void LeaveGameplay();
     bool HasPrompt() const { return Focus.IsValid(); }
+    bool HasFlashlightPrompt() const { return !bFlashlightPickedUp && Focus.IsValid() && Focus == GroundFlashlight; }
     bool HasFeedback() const { return FeedbackSeconds > 0.f; }
     float GetProgress() const;
     int32 GetRepairedCount() const { return RepairedCount; }
@@ -57,6 +62,10 @@ private:
 
     TWeakObjectPtr<AActor> Focus;
     TWeakObjectPtr<AActor> Held;
+    TWeakObjectPtr<AActor> GroundFlashlight;
+    TWeakObjectPtr<UStaticMeshComponent> FlashlightMesh;
+    TWeakObjectPtr<USpotLightComponent> FlashlightLight;
+    bool bFlashlightPickedUp = false;
     TMap<TWeakObjectPtr<AActor>, float> ProgressByBox;
     mutable TMap<TWeakObjectPtr<AActor>, FKWFuseFacing> FacingByBox;
     int32 RepairedCount = 0;

@@ -1,5 +1,6 @@
 © 2014-2021 Adobe (http://www.adobe.com/).
 Traditional Chinese UI subset from Noto Sans CJK TC.
+Includes glyphs from Noto Sans TC, whose Reserved Font Name is "Source".
 
 This Font Software is licensed under the SIL Open Font License,
 Version 1.1.
