@@ -5,6 +5,8 @@
 #include "KWGhostSight.generated.h"
 
 class UPrimitiveComponent;
+class UAudioComponent;
+class USoundBase;
 class AAIController;
 class ACharacter;
 class APlayerController;
@@ -37,6 +39,16 @@ public:
 
 private:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+    void StartMoan();
+    void ScheduleNextMoan();
+
+    UFUNCTION()
+    void PlayGhostMoan();
+
+    UFUNCTION()
+    void OnMoanFinished();
 
     UFUNCTION()
     void OnKillOverlap(UPrimitiveComponent* Trigger, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -44,8 +56,16 @@ private:
 
     bool CanSeeMesh(const ACharacter& Ghost, APlayerController& Player) const;
 
+    UPROPERTY()
+    USoundBase* GhostMoanCue = nullptr;
+
+    UPROPERTY()
+    UAudioComponent* MoanAudio = nullptr;
+
+    FTimerHandle MoanTimer;
     TWeakObjectPtr<APlayerController> Observer;
     TWeakObjectPtr<AAIController> LastController;
     KWGhostView::FObservation Observation;
     bool bRemovedOldTimer = false;
+    bool bMoanShuttingDown = false;
 };

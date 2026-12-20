@@ -4,12 +4,15 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 #include "Math/InterpCurve.h"
+#include "Sound/SoundBase.h"
 
 struct FKWOpeningShot
 {
@@ -159,6 +162,15 @@ void AKWPlayerController::PrepareOpening()
 void AKWPlayerController::StartOpening()
 {
     SetScreen(EKWScreen::Opening);
+    if (OpeningWakeSound)
+    {
+        if (UAudioComponent* Audio = UGameplayStatics::CreateSound2D(this, OpeningWakeSound))
+        {
+            Audio->bIsUISound = true;
+            Audio->bAutoDestroy = true;
+            Audio->Play();
+        }
+    }
     // As in the grab shot, only the camera advances while the world is paused.
     OpeningTicker = FTicker::GetCoreTicker().AddTicker(
         FTickerDelegate::CreateUObject(this, &AKWPlayerController::TickOpening));

@@ -2,6 +2,7 @@
 #include "KWPlayerController.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "ConvexVolume.h"
@@ -14,6 +15,9 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "SceneView.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 bool KWGhostView::IntersectsFrame(const FSceneViewProjectionData& View, const FBox& MeshBox)
 {
@@ -33,6 +37,24 @@ UKWGhostSight::UKWGhostSight()
 {
     PrimaryComponentTick.bCanEverTick = true;
     PrimaryComponentTick.TickGroup = TG_PrePhysics;
+    static ConstructorHelpers::FObjectFinder<USoundBase> MoanCue(
+        TEXT("/Game/GhostAI/Ghost_Moan.Ghost_Moan"));
+    GhostMoanCue = MoanCue.Object;
+}
+
+void UKWGhostSight::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    bMoanShuttingDown = true;
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().ClearTimer(MoanTimer);
+    }
+    if (MoanAudio)
+    {
+        MoanAudio->OnAudioFinished.RemoveDynamic(this, &UKWGhostSight::OnMoanFinished);
+        MoanAudio->Stop();
+    }
+    Super::EndPlay(EndPlayReason);
 }
 
 void UKWGhostSight::BeginPlay()
@@ -67,6 +89,52 @@ void UKWGhostSight::ObserveFrom(APlayerController* Player)
     {
         Ghost->GetCharacterMovement()->AddTickPrerequisiteComponent(this);
     }
+    StartMoan();
+}
+
+void UKWGhostSight::StartMoan()
+{
+    AActor* Owner = GetOwner();
+    if (bMoanShuttingDown || MoanAudio || !GhostMoanCue || !Owner || !Owner->GetRootComponent() || !GetWorld())
+    {
+        return;
+    }
+    MoanAudio = NewObject<UAudioComponent>(Owner, TEXT("GhostMoanAudio"));
+    MoanAudio->bAutoActivate = false;
+    MoanAudio->bAutoDestroy = false;
+    MoanAudio->bAllowSpatialization = true;
+    MoanAudio->SetSound(GhostMoanCue);
+    MoanAudio->SetupAttachment(Owner->GetRootComponent());
+    MoanAudio->RegisterComponent();
+    MoanAudio->OnAudioFinished.AddUniqueDynamic(this, &UKWGhostSight::OnMoanFinished);
+    ScheduleNextMoan();
+}
+
+void UKWGhostSight::ScheduleNextMoan()
+{
+    if (bMoanShuttingDown || !MoanAudio)
+    {
+        return;
+    }
+    if (UWorld* World = GetWorld())
+    {
+        const float Delay = FMath::FRandRange(3.f, 5.f);
+        World->GetTimerManager().SetTimer(MoanTimer, this, &UKWGhostSight::PlayGhostMoan, Delay, false);
+    }
+}
+
+void UKWGhostSight::PlayGhostMoan()
+{
+    if (bMoanShuttingDown || !MoanAudio || !GhostMoanCue)
+    {
+        return;
+    }
+    MoanAudio->Play(0.f);
+}
+
+void UKWGhostSight::OnMoanFinished()
+{
+    ScheduleNextMoan();
 }
 
 bool UKWGhostSight::CanSeeMesh(const ACharacter& Ghost, APlayerController& Player) const

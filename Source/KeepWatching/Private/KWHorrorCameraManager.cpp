@@ -4,9 +4,16 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 AKWHorrorCameraManager::AKWHorrorCameraManager()
 {
+    static ConstructorHelpers::FObjectFinder<USoundBase> PlayerFootsteps(
+        TEXT("/Game/KeepWatchingArt/Audio/PlayerFootsteps_Cue.PlayerFootsteps_Cue"));
+    FootstepCue = PlayerFootsteps.Object;
+
     HorrorGrade.bOverride_ColorSaturation = true;
     HorrorGrade.ColorSaturation = FVector4(1.f, 1.f, 1.f, 0.84f);
     HorrorGrade.bOverride_SceneColorTint = true;
@@ -67,7 +74,14 @@ void AKWHorrorCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float
 
     if (!Player || !Character || Character != Player->GetPawn() || Player->GetScreen() != EKWScreen::Playing)
     {
+        bStepStateInitialized = false;
         return;
+    }
+
+    if (StepPawn.Get() != Character)
+    {
+        StepPawn = Character;
+        bStepStateInitialized = false;
     }
 
     const UKWCameraMotionSettings& Settings = *GetDefault<UKWCameraMotionSettings>();
@@ -82,8 +96,32 @@ void AKWHorrorCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float
 
     const float Cycle = 2.f * PI;
     const float Cadence = Settings.SwayCyclesPerSecond * FMath::Lerp(0.55f, 1.f, SpeedRatio);
+    const float PrevWalkPhase = WalkPhase;
     WalkPhase = FMath::Fmod(WalkPhase + Cycle * Cadence * DeltaTime, Cycle);
     BreathPhase = FMath::Fmod(BreathPhase + Cycle * Settings.BreathsPerMinute / 60.f * DeltaTime, Cycle);
+
+    auto CrossedPhase = [PrevWalkPhase, NewPhase = WalkPhase](float Target)
+    {
+        if (PrevWalkPhase <= NewPhase)
+        {
+            return PrevWalkPhase < Target && NewPhase >= Target;
+        }
+        return PrevWalkPhase < Target || NewPhase >= Target;
+    };
+
+    StepCooldown = FMath::Max(0.f, StepCooldown - DeltaTime);
+    const bool bJustLanded = bStepStateInitialized && !bWasGroundedForSteps && bGrounded;
+    const bool bMoving = bGrounded && Speed >= 30.f;
+    const bool bStepped = bStepStateInitialized && bMoving &&
+        (CrossedPhase(0.5f * PI) || CrossedPhase(1.5f * PI));
+    if (FootstepCue && StepCooldown <= 0.f && (bStepped || bJustLanded))
+    {
+        const float StepVolume = bJustLanded ? 1.f : FMath::Lerp(0.45f, 1.f, SpeedRatio);
+        UGameplayStatics::PlaySound2D(this, FootstepCue, StepVolume, 1.f);
+        StepCooldown = 0.18f;
+    }
+    bWasGroundedForSteps = bGrounded;
+    bStepStateInitialized = true;
 
     // Offset the freshly calculated pawn view before Unreal blends to other cameras.
     FMinimalViewInfo& View = OutVT.POV;

@@ -7,8 +7,10 @@
 #include "InputCoreTypes.h"
 #include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSlider.h"
+#include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -80,7 +82,19 @@ void SKWOverlay::Show(EKWScreen Screen)
     if (Screen == EKWScreen::Grabbing)
     {
         SetVisibility(EVisibility::HitTestInvisible);
-        ChildSlot[SNew(SBox)];
+        ChildSlot
+        [
+            SNew(SBackgroundBlur).Padding(0.f).ForceVolatile(true)
+            .BlurStrength_Lambda([this] { return Owner.IsValid() ? Owner->GetGrabBlurStrength() : 0.f; })
+            [
+                SNew(SImage).Image(WhiteBrush())
+                .ColorAndOpacity_Lambda([this]
+                {
+                    const float Fade = Owner.IsValid() ? Owner->GetGrabFade() : 1.f;
+                    return FSlateColor(FLinearColor(0.f, 0.f, 0.f, Fade));
+                })
+            ]
+        ];
         return;
     }
     if (Screen == EKWScreen::Title || Screen == EKWScreen::TitleSettings)
@@ -118,7 +132,7 @@ int32 SKWOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
         FSlateDrawElement::MakeGradient(Elements, Layer++, Geometry.ToPaintGeometry(),
             Stops, Orient_Vertical, ESlateDrawEffect::None);
     }
-    if (Owner.IsValid() && (Owner->GetScreen() == EKWScreen::Grabbing || Owner->GetScreen() == EKWScreen::Caught))
+    if (Owner.IsValid() && Owner->GetScreen() == EKWScreen::Caught)
     {
         const float Fade = Owner->GetGrabFade();
         FSlateDrawElement::MakeBox(Elements, Layer++, Geometry.ToPaintGeometry(), WhiteBrush(),

@@ -6,6 +6,7 @@
 #include "KWHorrorCameraManager.h"
 #include "SKWOverlay.h"
 #include "Animation/AnimSequence.h"
+#include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -18,6 +19,8 @@
 #include "GameFramework/HUD.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Sound/AmbientSound.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UnrealType.h"
 
@@ -30,6 +33,9 @@ AKWPlayerController::AKWPlayerController()
     static ConstructorHelpers::FObjectFinder<UAnimSequence> CatchSequence(
         TEXT("/Game/KeepWatchingArt/Ghost/Ghost_Catch_V2.Ghost_Catch_V2"));
     GhostCatchSequence = CatchSequence.Object;
+    static ConstructorHelpers::FObjectFinder<USoundBase> WakeSound(
+        TEXT("/Game/KeepWatchingArt/Audio/KW-wake.KW-wake"));
+    OpeningWakeSound = WakeSound.Object;
 }
 
 void AKWPlayerController::SetupInputComponent()
@@ -75,6 +81,20 @@ void AKWPlayerController::TryInitialize()
     SAssignNew(Overlay, SKWOverlay).Owner(this);
     Local->ViewportClient->AddViewportWidgetContent(Overlay.ToSharedRef(), 100);
     Game->ApplyVolume(GetWorld());
+    // Keep level ambience running while the title screen and opening cutscene pause the world.
+    for (TActorIterator<AAmbientSound> It(GetWorld()); It; ++It)
+    {
+        if (UAudioComponent* Audio = It->GetAudioComponent())
+        {
+            Audio->SetUISound(true);
+            Audio->bAllowSpatialization = false;
+            if (Audio->IsPlaying())
+            {
+                Audio->Stop();
+            }
+            Audio->Play();
+        }
+    }
     const bool bPreview = !Game->bRestarting && FParse::Param(FCommandLine::Get(), TEXT("KWPreviewGrab"));
     PreviewCountdown = bPreview ? 1.25f : -1.f;
     if (Game->bRestarting || bPreview)

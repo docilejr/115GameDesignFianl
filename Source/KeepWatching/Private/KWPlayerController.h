@@ -7,6 +7,7 @@
 class ACharacter;
 class SKWOverlay;
 class UAnimSequence;
+class USoundBase;
 struct FMinimalViewInfo;
 struct FKWGrabShot;
 struct FKWOpeningShot;
@@ -23,6 +24,7 @@ public:
     AKWPlayerController();
 
     void PlayerCaught(ACharacter* Catcher);
+    float GetGrabBlurStrength() const;
     float GetGrabFade() const;
     bool GetGrabCamera(FMinimalViewInfo& View) const;
     bool GetOpeningCamera(FMinimalViewInfo& View) const;
@@ -78,6 +80,9 @@ private:
 
     UPROPERTY()
     UAnimSequence* GhostCatchSequence;
+
+    UPROPERTY()
+    USoundBase* OpeningWakeSound = nullptr;
 
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;

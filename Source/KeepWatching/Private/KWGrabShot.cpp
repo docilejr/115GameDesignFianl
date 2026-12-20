@@ -16,6 +16,8 @@ namespace
 {
     constexpr float CameraBlendTime = 0.3f;
     constexpr float CameraFrameRate = 30.f;
+    constexpr float BlurBlendTime = 0.5f;
+    constexpr float GrabBlurStrength = 6.f;
     constexpr float FadeTime = 0.35f;
 
     struct FGrabCameraFrame
@@ -192,6 +194,11 @@ bool AKWPlayerController::TickGrab(float DeltaSeconds)
         PlayerCameraManager->UpdateCamera(0.f);
     }
     return true;
+}
+
+float AKWPlayerController::GetGrabBlurStrength() const
+{
+    return Grab ? GrabBlurStrength * FMath::SmoothStep(0.f, BlurBlendTime, Grab->Time) : 0.f;
 }
 
 float AKWPlayerController::GetGrabFade() const

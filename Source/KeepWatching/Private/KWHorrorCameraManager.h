@@ -61,11 +61,18 @@ private:
     void ConfigureLookArm(ACharacter& Character);
 
     TWeakObjectPtr<class USpringArmComponent> LookArm;
+    TWeakObjectPtr<APawn> StepPawn;
+
+    UPROPERTY()
+    class USoundBase* FootstepCue = nullptr;
 
     float WalkPhase = 0.f;
     float BreathPhase = 0.f;
     float WalkWeight = 0.f;
     float BreathWeight = 0.f;
+    float StepCooldown = 0.f;
+    bool bWasGroundedForSteps = true;
+    bool bStepStateInitialized = false;
 
     FPostProcessSettings HorrorGrade;
     FPostProcessSettings GrabPostProcess;
