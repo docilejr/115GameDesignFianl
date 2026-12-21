@@ -1,7 +1,11 @@
 ﻿#include "SKWOverlay.h"
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
+#include "KWTitleWidget.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/UserInterfaceSettings.h"
+#include "Engine/World.h"
 #include "Fonts/CompositeFont.h"
 #include "Rendering/DrawElements.h"
 #include "InputCoreTypes.h"
@@ -13,6 +17,7 @@
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
@@ -240,6 +245,36 @@ FReply SKWOverlay::OnQuit()
 
 TSharedRef<SWidget> SKWOverlay::BuildTitle(bool bSettings)
 {
+    if (!bSettings && Owner.IsValid())
+    {
+        if (UKWTitleWidget* TitleWidget = Owner->GetOrCreateTitleWidget())
+        {
+            TSharedRef<SWidget> SlateTitle = TitleWidget->TakeWidget();
+            Primary = TitleWidget->GetPrimaryFocusWidget();
+            return SNew(SDPIScaler)
+                .DPIScale_Lambda([this]() -> float
+                {
+                    if (Owner.IsValid() && Owner->GetWorld())
+                    {
+                        if (UGameViewportClient* Viewport = Owner->GetWorld()->GetGameViewport())
+                        {
+                            FVector2D ViewportSize;
+                            Viewport->GetViewportSize(ViewportSize);
+                            if (ViewportSize.X > 0.f && ViewportSize.Y > 0.f)
+                            {
+                                return GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(
+                                    FIntPoint(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y)));
+                            }
+                        }
+                    }
+                    return 1.f;
+                })
+                [
+                    SlateTitle
+                ];
+        }
+    }
+
     TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox);
     if (bSettings)
     {
@@ -261,37 +296,37 @@ TSharedRef<SWidget> SKWOverlay::BuildTitle(bool bSettings)
             FOnClicked::CreateSP(this, &SKWOverlay::OnPrimary), Amber);
         Primary = Start;
         Panel->AddSlot().AutoHeight()[Start];
-        Panel->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+        Panel->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
         [
             TitleButton(LOCTEXT("Settings", "設定"), FOnClicked::CreateSP(this, &SKWOverlay::OnTitleSettings))
         ];
-        Panel->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+        Panel->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
         [
             TitleButton(LOCTEXT("Quit", "退出"), FOnClicked::CreateSP(this, &SKWOverlay::OnQuit))
         ];
     }
 
     return SNew(SOverlay)
-        + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(50, 36, 24, 0)
+        + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(56, 28, 24, 28)
         [
             SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
             [
                 SNew(SVerticalBox)
-                + SVerticalBox::Slot().AutoHeight()
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
                 [
                     Label(LOCTEXT("School", "校舍"), 21, Amber)
                 ]
-                + SVerticalBox::Slot().AutoHeight()
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 2, 0, 0)
                 [
                     SNew(STextBlock).Text(LOCTEXT("Title", "KEEP WATCHING"))
                     .Font(FCoreStyle::GetDefaultFontStyle("Bold", 54)).ColorAndOpacity(Paper)
                     .ShadowOffset(FVector2D(1, 2)).ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.75f))
                 ]
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 38, 0, 0)
+                [
+                    SNew(SBox).WidthOverride(244)[Panel]
+                ]
             ]
-        ]
-        + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(50, 0, 24, 40)
-        [
-            SNew(SBox).WidthOverride(244)[Panel]
         ];
 }
 

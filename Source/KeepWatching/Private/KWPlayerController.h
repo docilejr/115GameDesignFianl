@@ -13,6 +13,7 @@ struct FMinimalViewInfo;
 struct FKWGrabShot;
 struct FKWOpeningShot;
 class UKWFuseInteraction;
+class UKWTitleWidget;
 
 enum class EKWScreen : uint8 { Title, TitleSettings, Opening, Playing, Paused, Grabbing, Caught, Escaped, Restarting };
 
@@ -48,6 +49,7 @@ public:
     float GetGhostProximity() const { return GhostProximity; }
     EKWScreen GetScreen() const { return Screen; }
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
+    UKWTitleWidget* GetOrCreateTitleWidget();
 
 protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -87,6 +89,12 @@ private:
 
     UPROPERTY()
     USoundBase* OpeningWakeSound = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSoftClassPtr<UKWTitleWidget> TitleWidgetClass;
+
+    UPROPERTY(Transient)
+    UKWTitleWidget* TitleWidget = nullptr;
 
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;

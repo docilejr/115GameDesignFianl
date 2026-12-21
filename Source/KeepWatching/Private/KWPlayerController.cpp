@@ -4,6 +4,7 @@
 #include "KWGameInstance.h"
 #include "KWGhostSight.h"
 #include "KWHorrorCameraManager.h"
+#include "KWTitleWidget.h"
 #include "SKWOverlay.h"
 #include "Animation/AnimSequence.h"
 #include "Components/AudioComponent.h"
@@ -40,6 +41,7 @@ AKWPlayerController::AKWPlayerController()
     static ConstructorHelpers::FObjectFinder<USoundBase> WakeSound(
         TEXT("/Game/KeepWatchingArt/Audio/KW-wake.KW-wake"));
     OpeningWakeSound = WakeSound.Object;
+    TitleWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/titles/WBP_TitleScreen.WBP_TitleScreen_C"));
 }
 
 void AKWPlayerController::SetupInputComponent()
@@ -184,6 +186,7 @@ void AKWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
         Overlay.Reset();
         SaveMasterVolume();
     }
+    TitleWidget = nullptr;
     Super::EndPlay(Reason);
 }
 
@@ -381,4 +384,20 @@ void AKWPlayerController::SaveMasterVolume()
     {
         Game->SaveVolume();
     }
+}
+
+UKWTitleWidget* AKWPlayerController::GetOrCreateTitleWidget()
+{
+    if (!TitleWidget)
+    {
+        if (UClass* WidgetClass = TitleWidgetClass.LoadSynchronous())
+        {
+            TitleWidget = CreateWidget<UKWTitleWidget>(this, WidgetClass);
+        }
+    }
+    if (TitleWidget)
+    {
+        TitleWidget->InitializeTitle(this);
+    }
+    return TitleWidget;
 }
