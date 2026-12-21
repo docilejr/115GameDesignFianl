@@ -1,9 +1,11 @@
 #include "KWGhostSight.h"
+#include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "ConvexVolume.h"
 #include "Engine/GameViewportClient.h"
@@ -14,6 +16,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "SceneView.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
@@ -26,10 +29,75 @@ bool KWGhostView::IntersectsFrame(const FSceneViewProjectionData& View, const FB
     return Frustum.IntersectBox(MeshBox.GetCenter(), MeshBox.GetExtent());
 }
 
-bool KWGhostView::FObservation::Update(bool bVisible, float DeltaSeconds)
+bool KWGhostView::IsIlluminated(const USkeletalMeshComponent& Mesh, const USpotLightComponent& Light)
+{
+    if (!Mesh.IsVisible() || Mesh.GetOwner()->IsHidden() || Light.Intensity <= 0.f ||
+        !Light.bAffectsWorld || !Light.AffectsBounds(Mesh.Bounds))
+    {
+        return false;
+    }
+
+    const FVector Origin = Light.GetComponentLocation();
+    const FVector Direction = Light.GetDirection();
+    const float CosAngle = Light.GetCosHalfConeAngle();
+    const float RangeSquared = FMath::Square(Light.AttenuationRadius);
+    FCollisionQueryParams Trace(SCENE_QUERY_STAT(KWGhostFlashlight), true, Light.GetOwner());
+    Trace.AddIgnoredActor(Mesh.GetOwner());
+    const auto Reaches = [&](const FVector& Point)
+    {
+        const FVector Offset = Point - Origin;
+        const float DistanceSquared = Offset.SizeSquared();
+        return DistanceSquared < RangeSquared &&
+            FVector::DotProduct(Direction, Offset) > CosAngle * FMath::Sqrt(DistanceSquared) &&
+            !Mesh.GetWorld()->LineTraceTestByChannel(Origin, Point, ECC_Visibility, Trace);
+    };
+
+    // A single exposed joint counts, including hands and toes without their own physics bodies.
+    for (int32 Bone = 0; Bone < Mesh.GetNumBones(); ++Bone)
+    {
+        if (Reaches(Mesh.GetBoneTransform(Bone).GetLocation()))
+        {
+            return true;
+        }
+    }
+
+    // Catch the beam grazing a limb between joints. Only use the posed body's capsules,
+    // never the character's larger movement capsule or kill trigger.
+    if (const UPhysicsAsset* Physics = Mesh.GetPhysicsAsset())
+    {
+        const FVector End = Origin + Direction * Light.AttenuationRadius;
+        for (const USkeletalBodySetup* Body : Physics->SkeletalBodySetups)
+        {
+            const int32 Bone = Mesh.GetBoneIndex(Body->BoneName);
+            if (Bone == INDEX_NONE)
+            {
+                continue;
+            }
+            const FTransform Pose = Mesh.GetBoneTransform(Bone);
+            for (const FKSphylElem& Capsule : Body->AggGeom.SphylElems)
+            {
+                const FTransform Shape = Capsule.GetTransform() * Pose;
+                const FVector Center = Shape.GetLocation();
+                const FVector HalfAxis = Shape.TransformVector(FVector(0.f, 0.f, Capsule.Length * 0.5f));
+                FVector OnBody, OnBeam;
+                FMath::SegmentDistToSegmentSafe(Center - HalfAxis, Center + HalfAxis, Origin, End, OnBody, OnBeam);
+                const float Radius = Capsule.GetScaledRadius(Pose.GetScale3D());
+                if (Reaches(OnBody + (OnBeam - OnBody).GetClampedToMaxSize(Radius)))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool KWGhostView::FObservation::Update(bool bObserved, float DeltaSeconds, bool bBlackout)
 {
     constexpr float ReleaseDelay = 0.15f;
-    HiddenSeconds = bVisible ? 0.f : FMath::Min(ReleaseDelay, HiddenSeconds + DeltaSeconds);
+    // In darkness, release immediately when the beam moves away or the battery runs out.
+    const float Elapsed = bBlackout ? ReleaseDelay : HiddenSeconds + DeltaSeconds;
+    HiddenSeconds = bObserved ? 0.f : FMath::Min(ReleaseDelay, Elapsed);
     return HiddenSeconds < ReleaseDelay;
 }
 
@@ -212,7 +280,19 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
     }
 
     static const FName IsObserved(TEXT("IsObserved"));
-    const bool bWatched = Observation.Update(CanSeeMesh(*Ghost, *Observer.Get()), DeltaTime);
+    const AKWPlayerController* Player = Cast<AKWPlayerController>(Observer.Get());
+    const bool bBlackout = Player && Player->IsLightingBlackout();
+    bool bObserved;
+    if (bBlackout)
+    {
+        const USpotLightComponent* Light = Player->GetInteraction().GetActiveFlashlight();
+        bObserved = Light && Ghost->GetMesh() && KWGhostView::IsIlluminated(*Ghost->GetMesh(), *Light);
+    }
+    else
+    {
+        bObserved = CanSeeMesh(*Ghost, *Observer.Get());
+    }
+    const bool bWatched = Observation.Update(bObserved, DeltaTime, bBlackout);
     if (bWatched != Board->GetValueAsBool(IsObserved))
     {
         Board->SetValueAsBool(IsObserved, bWatched);

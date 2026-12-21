@@ -21,8 +21,30 @@ AKWHorrorCameraManager::AKWHorrorCameraManager()
     HorrorGrade.bOverride_GrainIntensity = true;
     HorrorGrade.GrainIntensity = 0.12f;
 
+    OpeningTint.bOverride_SceneColorTint = true;
+    OpeningTint.SceneColorTint = FLinearColor(1.f, 0.93f, 0.68f);
+    OpeningTint.bOverride_WhiteTemp = true;
+    OpeningTint.WhiteTemp = 5000.f;
+    OpeningTint.bOverride_ColorGain = true;
+    OpeningTint.ColorGain = FVector4(1.04f, 0.99f, 0.80f, 1.f);
+
+    // Fixed exposure keeps the unlit halls dark while the flashlight still lights surfaces.
+    constexpr float BlackoutBrightness = 0.075f;
+    BlackoutExposure.bOverride_AutoExposureMethod = true;
+    BlackoutExposure.AutoExposureMethod = AEM_Histogram;
+    BlackoutExposure.bOverride_AutoExposureMinBrightness = true;
+    BlackoutExposure.AutoExposureMinBrightness = BlackoutBrightness;
+    BlackoutExposure.bOverride_AutoExposureMaxBrightness = true;
+    BlackoutExposure.AutoExposureMaxBrightness = BlackoutBrightness;
+    BlackoutExposure.bOverride_AutoExposureBias = true;
+    BlackoutExposure.AutoExposureBias = -0.5f;
+
     GrabPostProcess.bOverride_MotionBlurAmount = true;
     GrabPostProcess.MotionBlurAmount = 0.f;
+    GrabPostProcess.bOverride_MotionBlurMax = true;
+    GrabPostProcess.MotionBlurMax = 0.f;
+    GrabPostProcess.bOverride_MotionBlurPerObjectSize = true;
+    GrabPostProcess.MotionBlurPerObjectSize = 0.f;
 }
 
 void AKWHorrorCameraManager::ConfigureLookArm(ACharacter& Character)
@@ -142,13 +164,25 @@ void AKWHorrorCameraManager::UpdateCamera(float DeltaTime)
 {
     const AKWPlayerController* Player = Cast<AKWPlayerController>(PCOwner);
     FMinimalViewInfo ShotView;
-    if (Player && (Player->GetOpeningCamera(ShotView) || Player->GetGrabCamera(ShotView)))
+    const bool bOpening = Player && Player->GetOpeningCamera(ShotView);
+    const bool bGrab = !bOpening && Player && Player->GetGrabCamera(ShotView);
+    if (bOpening || bGrab)
     {
         // Apply after level volumes and prevent the inherited camera settings from restoring blur.
         ClearCachedPPBlends();
         AddCachedPPBlend(HorrorGrade, 0.75f);
+        if (bOpening)
+        {
+            AddCachedPPBlend(OpeningTint, 1.f);
+        }
         AddCachedPPBlend(GrabPostProcess, 1.f);
-        ShotView.PostProcessSettings.bOverride_MotionBlurAmount = false;
+        ShotView.PostProcessSettings.bOverride_MotionBlurAmount = true;
+        ShotView.PostProcessSettings.MotionBlurAmount = 0.f;
+        ShotView.PostProcessSettings.bOverride_MotionBlurMax = true;
+        ShotView.PostProcessSettings.MotionBlurMax = 0.f;
+        ShotView.PostProcessSettings.bOverride_MotionBlurPerObjectSize = true;
+        ShotView.PostProcessSettings.MotionBlurPerObjectSize = 0.f;
+        ShotView.PostProcessBlendWeight = 1.f;
         FillCameraCache(ShotView);
         return;
     }
@@ -157,5 +191,9 @@ void AKWHorrorCameraManager::UpdateCamera(float DeltaTime)
     if (Player && Player->GetScreen() == EKWScreen::Playing && Player->GetPawn())
     {
         AddCachedPPBlend(HorrorGrade, 0.75f);
+        if (Player->IsLightingBlackout())
+        {
+            AddCachedPPBlend(BlackoutExposure, 1.f);
+        }
     }
 }

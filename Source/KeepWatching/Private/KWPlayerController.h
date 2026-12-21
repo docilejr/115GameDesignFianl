@@ -12,7 +12,9 @@ class USoundCue;
 struct FMinimalViewInfo;
 struct FKWGrabShot;
 struct FKWOpeningShot;
+class UKWFlashlightWidget;
 class UKWFuseInteraction;
+class UKWLightingOutage;
 class UKWTitleWidget;
 
 enum class EKWScreen : uint8 { Title, TitleSettings, Opening, Playing, Paused, Grabbing, Caught, Escaped, Restarting };
@@ -48,8 +50,10 @@ public:
     void SaveMasterVolume();
     float GetGhostProximity() const { return GhostProximity; }
     EKWScreen GetScreen() const { return Screen; }
+    bool IsLightingBlackout() const;
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
     UKWTitleWidget* GetOrCreateTitleWidget();
+    UKWFlashlightWidget* GetOrCreateFlashlightWidget();
 
 protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -75,8 +79,11 @@ private:
     TSharedPtr<FKWGrabShot> Grab;
     FDelegateHandle GrabTicker;
 
-    UPROPERTY()
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction", meta = (AllowPrivateAccess = "true"))
     UKWFuseInteraction* Interaction;
+
+    UPROPERTY()
+    UKWLightingOutage* LightingOutage;
 
     UPROPERTY()
     TSubclassOf<ACharacter> GhostClass;
@@ -95,6 +102,12 @@ private:
 
     UPROPERTY(Transient)
     UKWTitleWidget* TitleWidget = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSoftClassPtr<UKWFlashlightWidget> FlashlightWidgetClass;
+
+    UPROPERTY(Transient)
+    UKWFlashlightWidget* FlashlightWidget = nullptr;
 
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;

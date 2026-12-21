@@ -1,9 +1,11 @@
 #include "KWPlayerController.h"
 #include "Containers/Ticker.h"
+#include "KWFlashlightWidget.h"
 #include "KWFuseInteraction.h"
 #include "KWGameInstance.h"
 #include "KWGhostSight.h"
 #include "KWHorrorCameraManager.h"
+#include "KWLightingOutage.h"
 #include "KWTitleWidget.h"
 #include "SKWOverlay.h"
 #include "Animation/AnimSequence.h"
@@ -30,6 +32,7 @@ AKWPlayerController::AKWPlayerController()
 {
     PlayerCameraManagerClass = AKWHorrorCameraManager::StaticClass();
     Interaction = CreateDefaultSubobject<UKWFuseInteraction>(TEXT("FuseInteraction"));
+    LightingOutage = CreateDefaultSubobject<UKWLightingOutage>(TEXT("LightingOutage"));
     static ConstructorHelpers::FClassFinder<ACharacter> Ghost(TEXT("/Game/GhostAI/BP_GhostCharacter"));
     GhostClass = Ghost.Class;
     static ConstructorHelpers::FObjectFinder<UAnimSequence> CatchSequence(
@@ -42,6 +45,7 @@ AKWPlayerController::AKWPlayerController()
         TEXT("/Game/KeepWatchingArt/Audio/KW-wake.KW-wake"));
     OpeningWakeSound = WakeSound.Object;
     TitleWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/titles/WBP_TitleScreen.WBP_TitleScreen_C"));
+    FlashlightWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Flashlight/WBP_FlashlightHUD.WBP_FlashlightHUD_C"));
 }
 
 void AKWPlayerController::SetupInputComponent()
@@ -162,6 +166,7 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
         }
         UpdateGhostProximity(DeltaTime);
         Interaction->Update(*this, DeltaTime);
+        LightingOutage->Update(DeltaTime);
     }
 }
 
@@ -187,7 +192,13 @@ void AKWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
         SaveMasterVolume();
     }
     TitleWidget = nullptr;
+    FlashlightWidget = nullptr;
     Super::EndPlay(Reason);
+}
+
+bool AKWPlayerController::IsLightingBlackout() const
+{
+    return LightingOutage->IsDark();
 }
 
 void AKWPlayerController::RegisterGhost(AActor* Actor)
@@ -400,4 +411,20 @@ UKWTitleWidget* AKWPlayerController::GetOrCreateTitleWidget()
         TitleWidget->InitializeTitle(this);
     }
     return TitleWidget;
+}
+
+UKWFlashlightWidget* AKWPlayerController::GetOrCreateFlashlightWidget()
+{
+    if (!FlashlightWidget)
+    {
+        if (UClass* WidgetClass = FlashlightWidgetClass.LoadSynchronous())
+        {
+            FlashlightWidget = CreateWidget<UKWFlashlightWidget>(this, WidgetClass);
+        }
+    }
+    if (FlashlightWidget)
+    {
+        FlashlightWidget->InitializeFlashlightHUD(this);
+    }
+    return FlashlightWidget;
 }

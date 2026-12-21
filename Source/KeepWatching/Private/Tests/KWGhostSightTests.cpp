@@ -1,8 +1,14 @@
 #include "KWGhostSight.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Components/BoxComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "Math/PerspectiveMatrix.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "SceneView.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKWGhostFrameTest, "KeepWatching.Ghost.ViewportEdges",
@@ -52,6 +58,67 @@ bool FKWGhostReleaseTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Short second absence stays held"), Sight.Update(false, 0.12f));
     TestFalse(TEXT("Continuous full absence allows chasing"), Sight.Update(false, 0.04f));
     TestTrue(TEXT("Reacquiring any visible part stops immediately"), Sight.Update(true, 0.001f));
+    TestFalse(TEXT("Blackout releases a watched ghost immediately without a beam"), Sight.Update(false, 0.001f, true));
+    TestTrue(TEXT("Beam contact stops her immediately"), Sight.Update(true, 0.001f, true));
+    TestFalse(TEXT("Losing the beam resumes pursuit immediately"), Sight.Update(false, 0.001f, true));
+    TestTrue(TEXT("Normal observation resumes when the lights return"), Sight.Update(true, 0.001f));
+    TestTrue(TEXT("Normal release delay is restored"), Sight.Update(false, 0.07f));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKWGhostBeamTest, "KeepWatching.Ghost.BlackoutBeam",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKWGhostBeamTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr,
+        TEXT("/Game/KeepWatchingArt/Ghost/Ghost_Motion__2_.Ghost_Motion__2_"));
+    TestNotNull(TEXT("Ghost mesh"), Asset);
+    if (!Asset)
+    {
+        return false;
+    }
+    USkeletalMeshComponent* Mesh = NewObject<USkeletalMeshComponent>(World->SpawnActor<AActor>());
+    Mesh->SetSkeletalMesh(Asset);
+    Mesh->RegisterComponent();
+    Mesh->RefreshBoneTransforms();
+    USpotLightComponent* Beam = NewObject<USpotLightComponent>(World->SpawnActor<AActor>());
+    Beam->SetMobility(EComponentMobility::Movable);
+    Beam->RegisterComponent();
+    Beam->SetAttenuationRadius(1000.f);
+    Beam->SetOuterConeAngle(0.5f);
+    const FVector Origin = Mesh->Bounds.Origin - FVector(500.f, 0.f, 0.f);
+    Beam->SetWorldLocation(Origin);
+    for (const FName Bone : { FName("Head"), FName("LeftHand"), FName("RightFoot") })
+    {
+        const int32 Index = Mesh->GetBoneIndex(Bone);
+        TestTrue(TEXT("Ghost body part exists"), Index != INDEX_NONE);
+        if (Index == INDEX_NONE)
+        {
+            return false;
+        }
+        Beam->SetWorldRotation((Mesh->GetBoneTransform(Index).GetLocation() - Origin).Rotation());
+        TestTrue(*FString::Printf(TEXT("Narrow beam reaches %s"), *Bone.ToString()),
+            KWGhostView::IsIlluminated(*Mesh, *Beam));
+    }
+
+    Beam->SetWorldRotation(FRotator(0.f, 180.f, 0.f));
+    TestFalse(TEXT("Beam faces away"), KWGhostView::IsIlluminated(*Mesh, *Beam));
+    Beam->SetWorldRotation(FRotator::ZeroRotator);
+    Beam->SetOuterConeAngle(40.f);
+    Beam->SetAttenuationRadius(100.f);
+    TestFalse(TEXT("Outside flashlight range"), KWGhostView::IsIlluminated(*Mesh, *Beam));
+    Beam->SetAttenuationRadius(1000.f);
+    TestTrue(TEXT("Body in range"), KWGhostView::IsIlluminated(*Mesh, *Beam));
+
+    UBoxComponent* Wall = NewObject<UBoxComponent>(World->SpawnActor<AActor>());
+    Wall->SetBoxExtent(FVector(10.f, 300.f, 300.f));
+    Wall->SetWorldLocation(Origin + FVector(250.f, 0.f, 0.f));
+    Wall->SetCollisionProfileName(TEXT("BlockAll"));
+    Wall->RegisterComponent();
+    TestFalse(TEXT("Walls block the flashlight"), KWGhostView::IsIlluminated(*Mesh, *Beam));
     return true;
 }
 #endif

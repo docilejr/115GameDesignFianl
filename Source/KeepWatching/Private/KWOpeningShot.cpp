@@ -8,6 +8,8 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/Ticker.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,7 +23,10 @@ struct FKWOpeningShot
     FInterpCurveVector Positions;
     FInterpCurveVector Angles;
     TWeakObjectPtr<UPointLightComponent> Fill;
+    TWeakObjectPtr<UGameViewportClient> ViewportClient;
     TMap<TWeakObjectPtr<UUserWidget>, ESlateVisibility> HiddenWidgets;
+    bool bSavedMotionBlur = true;
+    bool bDisabledMotionBlur = false;
     float Time = 0.f;
 
     FKWOpeningShot(const FMinimalViewInfo& Standing, const FVector& Flashlight, float FloorZ)
@@ -79,6 +84,18 @@ struct FKWOpeningShot
             }
         }
 
+        // Disable viewport motion blur for the entire start screen and intro cutscene.
+        if (ULocalPlayer* Local = Player.GetLocalPlayer())
+        {
+            if (UGameViewportClient* Viewport = Local->ViewportClient)
+            {
+                ViewportClient = Viewport;
+                bSavedMotionBlur = Viewport->EngineShowFlags.MotionBlur != 0;
+                Viewport->EngineShowFlags.SetMotionBlur(false);
+                bDisabledMotionBlur = true;
+            }
+        }
+
         // A soft pool of reflected light keeps the floor readable during the dip.
         UPointLightComponent* Light = NewObject<UPointLightComponent>(Player.GetPawn());
         Light->SetMobility(EComponentMobility::Movable);
@@ -89,7 +106,7 @@ struct FKWOpeningShot
         Light->SetSoftSourceRadius(45.f);
         Light->SetIntensityUnits(ELightUnits::Candelas);
         Light->SetIntensity(FillCandelas);
-        Light->SetLightColor(FLinearColor(0.7f, 0.83f, 1.f));
+        Light->SetLightColor(FLinearColor(1.f, 0.90f, 0.58f));
         Light->RegisterComponent();
         Fill = Light;
     }
@@ -107,6 +124,11 @@ struct FKWOpeningShot
 
     void Finish()
     {
+        if (bDisabledMotionBlur && ViewportClient.IsValid())
+        {
+            ViewportClient->EngineShowFlags.SetMotionBlur(bSavedMotionBlur);
+            bDisabledMotionBlur = false;
+        }
         if (Fill.IsValid())
         {
             Fill->DestroyComponent();

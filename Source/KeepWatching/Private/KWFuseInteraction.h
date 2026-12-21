@@ -25,6 +25,19 @@ namespace KWFuseView
     float CloseUpDistance(float HalfWidth, float HalfHeight, float FOV, float Aspect, float Fill);
 }
 
+namespace KWFlashlightBattery
+{
+    // Drains remaining battery seconds only while the flashlight is turned on.
+    float Drain(float RemainingSeconds, float DeltaSeconds, bool bLightOn);
+
+    // Normalized [0, 1] remaining battery fraction.
+    float Percent(float RemainingSeconds, float DurationSeconds);
+
+    // Maps [0, 1] battery percent onto the non-transparent UV span [MinU, MaxU] of KW-Flash-03
+    // so 0% is completely empty and >0% maps cleanly across the visible battery bars.
+    float MappedFillPercent(float BatteryPercent, float MinU, float MaxU, bool bRightToLeft);
+}
+
 // How a fuse box mesh sits in the level: measured once per box from its mesh bounds.
 struct FKWFuseFacing
 {
@@ -51,13 +64,25 @@ public:
     void LeaveGameplay();
     bool HasPrompt() const { return Focus.IsValid(); }
     bool HasFlashlightPrompt() const { return !bFlashlightPickedUp && Focus.IsValid() && Focus == GroundFlashlight; }
+    bool IsFlashlightPickedUp() const { return bFlashlightPickedUp; }
+    const USpotLightComponent* GetActiveFlashlight() const;
+    bool IsFlashlightOn() const { return GetActiveFlashlight() != nullptr; }
+    bool IsFlashlightDepleted() const { return FlashlightBatteryRemaining <= 0.f; }
+    float GetFlashlightBatteryRemaining() const { return FlashlightBatteryRemaining; }
+    float GetFlashlightBatteryDuration() const { return FlashlightBatteryDuration; }
+    float GetFlashlightBatteryPercent() const;
     bool HasFeedback() const { return FeedbackSeconds > 0.f; }
     float GetProgress() const;
     int32 GetRepairedCount() const { return RepairedCount; }
     bool HasRestoredPower() const { return RepairedCount >= RequiredBoxes; }
     static constexpr int32 RequiredBoxes = 3;
 
+    // Total battery life in seconds once the flashlight is picked up (editable in UE Editor).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flashlight", meta = (ClampMin = "1.0"))
+    float FlashlightBatteryDuration = 60.f;
+
 private:
+    void UpdateFlashlightBattery(float DeltaSeconds);
     AActor* FindTarget(APlayerController& Player) const;
     const FKWFuseFacing& GetFacing(AActor& Box) const;
     void BeginCloseUp(APlayerController& Player, AActor& Box);
@@ -82,6 +107,7 @@ private:
     TWeakObjectPtr<UStaticMeshComponent> FlashlightMesh;
     TWeakObjectPtr<USpotLightComponent> FlashlightLight;
     bool bFlashlightPickedUp = false;
+    float FlashlightBatteryRemaining = 200.f;
     TMap<TWeakObjectPtr<AActor>, float> ProgressByBox;
     mutable TMap<TWeakObjectPtr<AActor>, FKWFuseFacing> FacingByBox;
     int32 RepairedCount = 0;

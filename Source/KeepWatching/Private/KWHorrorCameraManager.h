@@ -75,5 +75,7 @@ private:
     bool bStepStateInitialized = false;
 
     FPostProcessSettings HorrorGrade;
+    FPostProcessSettings OpeningTint;
+    FPostProcessSettings BlackoutExposure;
     FPostProcessSettings GrabPostProcess;
 };

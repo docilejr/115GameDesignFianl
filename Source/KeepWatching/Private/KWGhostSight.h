@@ -5,6 +5,8 @@
 #include "KWGhostSight.generated.h"
 
 class UPrimitiveComponent;
+class USkeletalMeshComponent;
+class USpotLightComponent;
 class UAudioComponent;
 class USoundBase;
 class AAIController;
@@ -15,10 +17,11 @@ struct FSceneViewProjectionData;
 namespace KWGhostView
 {
     bool IntersectsFrame(const FSceneViewProjectionData& View, const FBox& MeshBox);
+    bool IsIlluminated(const USkeletalMeshComponent& Mesh, const USpotLightComponent& Light);
 
     struct FObservation
     {
-        bool Update(bool bVisible, float DeltaSeconds);
+        bool Update(bool bObserved, float DeltaSeconds, bool bBlackout = false);
         float HiddenSeconds = 0.f;
     };
 }

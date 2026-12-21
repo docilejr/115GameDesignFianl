@@ -131,6 +131,36 @@ float KWFuseView::CloseUpDistance(float HalfWidth, float HalfHeight, float FOV, 
     return FMath::Max(HalfWidth / (Fill * TanX), HalfHeight / (Fill * TanY));
 }
 
+float KWFlashlightBattery::Drain(float RemainingSeconds, float DeltaSeconds, bool bLightOn)
+{
+    if (!bLightOn || DeltaSeconds <= 0.f)
+    {
+        return FMath::Max(0.f, RemainingSeconds);
+    }
+    return FMath::Max(0.f, RemainingSeconds - DeltaSeconds);
+}
+
+float KWFlashlightBattery::Percent(float RemainingSeconds, float DurationSeconds)
+{
+    if (DurationSeconds <= 0.f)
+    {
+        return 0.f;
+    }
+    return FMath::Clamp(RemainingSeconds / DurationSeconds, 0.f, 1.f);
+}
+
+float KWFlashlightBattery::MappedFillPercent(float BatteryPercent, float MinU, float MaxU, bool bRightToLeft)
+{
+    const float Clamped = FMath::Clamp(BatteryPercent, 0.f, 1.f);
+    if (Clamped <= 0.f)
+    {
+        return 0.f;
+    }
+    const float Start = bRightToLeft ? (1.f - MaxU) : MinU;
+    const float End = bRightToLeft ? (1.f - MinU) : MaxU;
+    return FMath::Clamp(FMath::Lerp(Start, End, Clamped), 0.f, 1.f);
+}
+
 UKWFuseInteraction::UKWFuseInteraction()
 {
     static ConstructorHelpers::FObjectFinder<USoundCue> GeneratorCue(
@@ -180,13 +210,17 @@ void UKWFuseInteraction::InitializeFlashlight(APawn& Pawn)
 
         FlashlightMesh = Mesh;
         Mesh->SetHiddenInGame(!bFlashlightPickedUp);
+        if (!bFlashlightPickedUp)
+        {
+            FlashlightBatteryRemaining = FMath::Max(0.f, FlashlightBatteryDuration);
+        }
         TInlineComponentArray<USpotLightComponent*> Lights(&Pawn);
         for (USpotLightComponent* Light : Lights)
         {
             if (Light->GetAttachParent() == Camera)
             {
                 FlashlightLight = Light;
-                Light->SetHiddenInGame(!bFlashlightPickedUp);
+                Light->SetHiddenInGame(!bFlashlightPickedUp || FlashlightBatteryRemaining <= 0.f);
                 Light->SetVisibility(false);
                 break;
             }
@@ -234,6 +268,7 @@ AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
 
 void UKWFuseInteraction::Update(APlayerController& Player, float DeltaSeconds)
 {
+    UpdateFlashlightBattery(DeltaSeconds);
     FeedbackSeconds = FMath::Max(0.f, FeedbackSeconds - DeltaSeconds);
     if (ShowPawnIn > 0.f)
     {
@@ -310,10 +345,11 @@ void UKWFuseInteraction::Press(APlayerController& Player)
     if (HasFlashlightPrompt())
     {
         bFlashlightPickedUp = true;
+        FlashlightBatteryRemaining = FMath::Max(0.f, FlashlightBatteryDuration);
         FlashlightMesh->SetHiddenInGame(false);
         if (USpotLightComponent* Light = FlashlightLight.Get())
         {
-            Light->SetHiddenInGame(false);
+            Light->SetHiddenInGame(FlashlightBatteryRemaining <= 0.f);
             Light->SetVisibility(false);
         }
         TArray<AActor*> AttachedActors;
@@ -371,6 +407,52 @@ void UKWFuseInteraction::LeaveGameplay()
 float UKWFuseInteraction::GetProgress() const
 {
     return ProgressByBox.FindRef(Focus);
+}
+
+const USpotLightComponent* UKWFuseInteraction::GetActiveFlashlight() const
+{
+    const USpotLightComponent* Light = FlashlightLight.Get();
+    return bFlashlightPickedUp && FlashlightBatteryRemaining > 0.f && Light && Light->IsVisible() && !Light->bHiddenInGame
+        ? Light : nullptr;
+}
+
+float UKWFuseInteraction::GetFlashlightBatteryPercent() const
+{
+    return KWFlashlightBattery::Percent(FlashlightBatteryRemaining, FlashlightBatteryDuration);
+}
+
+void UKWFuseInteraction::UpdateFlashlightBattery(float DeltaSeconds)
+{
+    if (!bFlashlightPickedUp)
+    {
+        return;
+    }
+
+    USpotLightComponent* Light = FlashlightLight.Get();
+    if (FlashlightBatteryRemaining <= 0.f)
+    {
+        FlashlightBatteryRemaining = 0.f;
+        if (Light)
+        {
+            if (Light->IsVisible())
+            {
+                Light->SetVisibility(false);
+            }
+            if (!Light->bHiddenInGame)
+            {
+                Light->SetHiddenInGame(true);
+            }
+        }
+        return;
+    }
+
+    const bool bLightOn = Light && Light->IsVisible() && !Light->bHiddenInGame;
+    FlashlightBatteryRemaining = KWFlashlightBattery::Drain(FlashlightBatteryRemaining, DeltaSeconds, bLightOn);
+    if (FlashlightBatteryRemaining <= 0.f && Light)
+    {
+        Light->SetVisibility(false);
+        Light->SetHiddenInGame(true);
+    }
 }
 
 void UKWFuseInteraction::BeginCloseUp(APlayerController& Player, AActor& Box)

@@ -1,4 +1,5 @@
 ﻿#include "SKWOverlay.h"
+#include "KWFlashlightWidget.h"
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
 #include "KWTitleWidget.h"
@@ -439,7 +440,7 @@ TSharedRef<SSlider> SKWOverlay::AddVolumeControl(SVerticalBox& Panel, int32 Text
 
 TSharedRef<SWidget> SKWOverlay::BuildPrompt()
 {
-    return SNew(SOverlay)
+    TSharedRef<SOverlay> Root = SNew(SOverlay)
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(8, 0, 8, 50)
         [
             SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.015f, 0.02f, 0.02f, 0.92f))
@@ -502,6 +503,46 @@ TSharedRef<SWidget> SKWOverlay::BuildPrompt()
                 ]
             ]
         ];
+
+    if (Owner.IsValid())
+    {
+        if (UKWFlashlightWidget* FlashlightWidget = Owner->GetOrCreateFlashlightWidget())
+        {
+            Root->AddSlot()
+                .HAlign(HAlign_Fill)
+                .VAlign(VAlign_Fill)
+                [
+                    SNew(SDPIScaler)
+                    .Visibility_Lambda([this]
+                    {
+                        return Owner.IsValid() && Owner->GetInteraction().IsFlashlightPickedUp()
+                            ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+                    })
+                    .DPIScale_Lambda([this]() -> float
+                    {
+                        if (Owner.IsValid() && Owner->GetWorld())
+                        {
+                            if (UGameViewportClient* Viewport = Owner->GetWorld()->GetGameViewport())
+                            {
+                                FVector2D ViewportSize;
+                                Viewport->GetViewportSize(ViewportSize);
+                                if (ViewportSize.X > 0.f && ViewportSize.Y > 0.f)
+                                {
+                                    return GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(
+                                        FIntPoint(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y)));
+                                }
+                            }
+                        }
+                        return 1.f;
+                    })
+                    [
+                        FlashlightWidget->TakeWidget()
+                    ]
+                ];
+        }
+    }
+
+    return Root;
 }
 
 #undef LOCTEXT_NAMESPACE
