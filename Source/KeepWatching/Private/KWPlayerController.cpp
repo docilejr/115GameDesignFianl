@@ -1,5 +1,6 @@
 #include "KWPlayerController.h"
 #include "Containers/Ticker.h"
+#include "KWAchievementWidget.h"
 #include "KWFlashlightWidget.h"
 #include "KWFuseInteraction.h"
 #include "KWGameInstance.h"
@@ -46,6 +47,7 @@ AKWPlayerController::AKWPlayerController()
     OpeningWakeSound = WakeSound.Object;
     TitleWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/titles/WBP_TitleScreen.WBP_TitleScreen_C"));
     FlashlightWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Flashlight/WBP_FlashlightHUD.WBP_FlashlightHUD_C"));
+    AchievementWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Achievements/WBP_Achievements.WBP_Achievements_C"));
 }
 
 void AKWPlayerController::SetupInputComponent()
@@ -64,6 +66,9 @@ void AKWPlayerController::SetPawn(APawn* InPawn)
     if (bPawnChanged && InPawn)
     {
         Interaction->InitializeFlashlight(*InPawn);
+        // FirstPersonCharacter distinguishes accepted manual closes from fatigue blinks.
+        EyesClosed = FindField<UBoolProperty>(InPawn->GetClass(), TEXT("EyesClosed"));
+        ForcedBlink = FindField<UBoolProperty>(InPawn->GetClass(), TEXT("Forced"));
     }
 }
 
@@ -129,6 +134,11 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
     }
     if (Overlay.IsValid() && Screen == EKWScreen::Playing)
     {
+        if (!Run.bBlinkedManually && GetPawn() && EyesClosed.IsValid() && ForcedBlink.IsValid())
+        {
+            Run.ObserveEyes(EyesClosed->GetPropertyValue_InContainer(GetPawn()),
+                ForcedBlink->GetPropertyValue_InContainer(GetPawn()));
+        }
         if (PreviewCountdown >= 0.f && GetPawn())
         {
             PreviewCountdown -= DeltaTime;
@@ -251,6 +261,10 @@ void AKWPlayerController::UpdateGhostProximity(float DeltaSeconds)
 
 void AKWPlayerController::SetScreen(EKWScreen NewScreen)
 {
+    if (NewScreen == EKWScreen::Playing && Screen != EKWScreen::Paused && Screen != EKWScreen::Playing)
+    {
+        Run.StartTime = GetWorld()->GetTimeSeconds();
+    }
     Screen = NewScreen;
     const bool bPlaying = Screen == EKWScreen::Playing;
     if (bPlaying)
@@ -395,6 +409,22 @@ void AKWPlayerController::SaveMasterVolume()
     {
         Game->SaveVolume();
     }
+}
+
+UKWAchievementWidget* AKWPlayerController::CreateAchievementWidget()
+{
+    UClass* WidgetClass = AchievementWidgetClass.LoadSynchronous();
+    if (!WidgetClass)
+    {
+        return nullptr;
+    }
+    UKWAchievementWidget* Widget = CreateWidget<UKWAchievementWidget>(this, WidgetClass);
+    if (Widget)
+    {
+        Widget->ShowResults(Run.Results(Screen == EKWScreen::Escaped, GetWorld()->GetTimeSeconds(),
+            Interaction->IsFlashlightPickedUp()));
+    }
+    return Widget;
 }
 
 UKWTitleWidget* AKWPlayerController::GetOrCreateTitleWidget()

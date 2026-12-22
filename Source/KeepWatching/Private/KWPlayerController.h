@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "KWAchievements.h"
 #include "KWPlayerController.generated.h"
 
 class ACharacter;
@@ -12,6 +13,7 @@ class USoundCue;
 struct FMinimalViewInfo;
 struct FKWGrabShot;
 struct FKWOpeningShot;
+class UKWAchievementWidget;
 class UKWFlashlightWidget;
 class UKWFuseInteraction;
 class UKWLightingOutage;
@@ -54,6 +56,7 @@ public:
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
     UKWTitleWidget* GetOrCreateTitleWidget();
     UKWFlashlightWidget* GetOrCreateFlashlightWidget();
+    UKWAchievementWidget* CreateAchievementWidget();
 
 protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -108,6 +111,13 @@ private:
 
     UPROPERTY(Transient)
     UKWFlashlightWidget* FlashlightWidget = nullptr;
+
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSoftClassPtr<UKWAchievementWidget> AchievementWidgetClass;
+
+    FKWRun Run;
+    TWeakObjectPtr<UBoolProperty> EyesClosed;
+    TWeakObjectPtr<UBoolProperty> ForcedBlink;
 
     TSharedPtr<SKWOverlay> Overlay;
     TArray<TWeakObjectPtr<AActor>> Ghosts;

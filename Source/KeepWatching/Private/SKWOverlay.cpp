@@ -1,4 +1,5 @@
 ﻿#include "SKWOverlay.h"
+#include "KWAchievementWidget.h"
 #include "KWFlashlightWidget.h"
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
@@ -349,14 +350,25 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
         [
             SNew(STextBlock).Text(FText::FromString(bCaught ? TEXT("YOU DIED") : TEXT("KEEP WATCHING")))
             .Font(FCoreStyle::GetDefaultFontStyle("Bold", 34)).ColorAndOpacity(Paper)
-        ]
-        + SVerticalBox::Slot().AutoHeight()
-        [
-            SAssignNew(Primary, SButton)
-            .ButtonColorAndOpacity(Amber).ContentPadding(FMargin(18, 8))
-            .HAlign(HAlign_Center).OnClicked(this, &SKWOverlay::OnPrimary)
-            [Label(Action, 17, Ink)]
         ];
+
+    if ((bCaught || bEscaped) && Owner.IsValid())
+    {
+        if (UKWAchievementWidget* Achievements = Owner->CreateAchievementWidget())
+        {
+            Panel->AddSlot().AutoHeight().Padding(0, 0, 0, 22)
+            [
+                Achievements->TakeWidget()
+            ];
+        }
+    }
+    Panel->AddSlot().AutoHeight()
+    [
+        SAssignNew(Primary, SButton)
+        .ButtonColorAndOpacity(Amber).ContentPadding(FMargin(18, 8))
+        .HAlign(HAlign_Center).OnClicked(this, &SKWOverlay::OnPrimary)
+        [Label(Action, 17, Ink)]
+    ];
 
 #if WITH_EDITOR
     if (Owner.IsValid() && Owner->CanPreviewGrab())

@@ -1,11 +1,19 @@
 #include "KWGhostSight.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "KWFuseInteraction.h"
+#include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SpotLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "Math/PerspectiveMatrix.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -119,6 +127,63 @@ bool FKWGhostBeamTest::RunTest(const FString& Parameters)
     Wall->SetCollisionProfileName(TEXT("BlockAll"));
     Wall->RegisterComponent();
     TestFalse(TEXT("Walls block the flashlight"), KWGhostView::IsIlluminated(*Mesh, *Beam));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKWGroundBeamTest, "KeepWatching.Ghost.GroundFlashlight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKWGroundBeamTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    APlayerController* Player = World->SpawnActor<APlayerController>();
+    ACharacter* Pawn = World->SpawnActor<ACharacter>();
+    Player->SetPawn(Pawn);
+    UCameraComponent* Camera = NewObject<UCameraComponent>(Pawn);
+    Camera->SetupAttachment(Pawn->GetRootComponent());
+    Camera->RegisterComponent();
+    UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    UStaticMeshComponent* Held = NewObject<UStaticMeshComponent>(Pawn);
+    Held->SetupAttachment(Camera);
+    Held->SetStaticMesh(Model);
+    Held->RegisterComponent();
+    USpotLightComponent* HandBeam = NewObject<USpotLightComponent>(Pawn);
+    HandBeam->SetupAttachment(Camera);
+    HandBeam->RegisterComponent();
+
+    FVector Eye;
+    FRotator View;
+    Player->GetPlayerViewPoint(Eye, View);
+    AStaticMeshActor* Pickup = World->SpawnActor<AStaticMeshActor>();
+    Pickup->Tags.Add(TEXT("KW_FlashlightPickup"));
+    Pickup->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+    Pickup->GetStaticMeshComponent()->SetStaticMesh(Model);
+    Pickup->SetActorLocation(Eye + View.Vector() * 150.f);
+    ASpotLight* Ground = World->SpawnActor<ASpotLight>();
+    Ground->SpotLightComponent->SetMobility(EComponentMobility::Movable);
+    Ground->AttachToActor(Pickup, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+
+    UKWFuseInteraction* Interaction = NewObject<UKWFuseInteraction>(Player);
+    Interaction->RegisterComponent();
+    Interaction->InitializeFlashlight(*Pawn);
+    TestTrue(TEXT("The pickup beam is available to ghost sight"),
+        Interaction->GetActiveFlashlight() == Ground->SpotLightComponent);
+    TestFalse(TEXT("The player's flashlight is still off"), Interaction->IsFlashlightOn());
+    Ground->SpotLightComponent->SetVisibility(false);
+    TestNull(TEXT("A disabled ground beam cannot freeze"), Interaction->GetActiveFlashlight());
+    Ground->SpotLightComponent->SetVisibility(true);
+    Ground->SetActorHiddenInGame(true);
+    TestNull(TEXT("A hidden ground beam cannot freeze"), Interaction->GetActiveFlashlight());
+    Ground->SetActorHiddenInGame(false);
+
+    Interaction->Press(*Player);
+    TestTrue(TEXT("Flashlight picked up"), Interaction->IsFlashlightPickedUp());
+    TestNull(TEXT("Picking up ends the ground beam"), Interaction->GetActiveFlashlight());
+    HandBeam->SetVisibility(true);
+    TestTrue(TEXT("Only the handheld beam works after pickup"), Interaction->GetActiveFlashlight() == HandBeam);
+    Interaction->Update(*Player, Interaction->GetFlashlightBatteryDuration());
+    TestNull(TEXT("An empty battery does not reactivate the ground beam"), Interaction->GetActiveFlashlight());
     return true;
 }
 #endif

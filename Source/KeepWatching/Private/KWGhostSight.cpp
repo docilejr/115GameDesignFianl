@@ -42,6 +42,11 @@ bool KWGhostView::IsIlluminated(const USkeletalMeshComponent& Mesh, const USpotL
     const float CosAngle = Light.GetCosHalfConeAngle();
     const float RangeSquared = FMath::Square(Light.AttenuationRadius);
     FCollisionQueryParams Trace(SCENE_QUERY_STAT(KWGhostFlashlight), true, Light.GetOwner());
+    // The ground spotlight and its solid flashlight casing are separate actors.
+    if (AActor* Casing = Light.GetOwner()->GetAttachParentActor())
+    {
+        Trace.AddIgnoredActor(Casing);
+    }
     Trace.AddIgnoredActor(Mesh.GetOwner());
     const auto Reaches = [&](const FVector& Point)
     {

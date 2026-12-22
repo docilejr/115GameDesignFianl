@@ -65,8 +65,9 @@ public:
     bool HasPrompt() const { return Focus.IsValid(); }
     bool HasFlashlightPrompt() const { return !bFlashlightPickedUp && Focus.IsValid() && Focus == GroundFlashlight; }
     bool IsFlashlightPickedUp() const { return bFlashlightPickedUp; }
+    // The ground beam can stop a ghost before pickup, but never powers the player's HUD.
     const USpotLightComponent* GetActiveFlashlight() const;
-    bool IsFlashlightOn() const { return GetActiveFlashlight() != nullptr; }
+    bool IsFlashlightOn() const { return bFlashlightPickedUp && GetActiveFlashlight() != nullptr; }
     bool IsFlashlightDepleted() const { return FlashlightBatteryRemaining <= 0.f; }
     float GetFlashlightBatteryRemaining() const { return FlashlightBatteryRemaining; }
     float GetFlashlightBatteryDuration() const { return FlashlightBatteryDuration; }
@@ -104,6 +105,7 @@ private:
     TWeakObjectPtr<AActor> Focus;
     TWeakObjectPtr<AActor> Held;
     TWeakObjectPtr<AActor> GroundFlashlight;
+    TWeakObjectPtr<USpotLightComponent> GroundBeam;
     TWeakObjectPtr<UStaticMeshComponent> FlashlightMesh;
     TWeakObjectPtr<USpotLightComponent> FlashlightLight;
     bool bFlashlightPickedUp = false;

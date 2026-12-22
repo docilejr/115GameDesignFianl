@@ -182,6 +182,8 @@ const FKWFuseFacing& UKWFuseInteraction::GetFacing(AActor& Box) const
 
 void UKWFuseInteraction::InitializeFlashlight(APawn& Pawn)
 {
+    GroundFlashlight.Reset();
+    GroundBeam.Reset();
     FlashlightMesh.Reset();
     FlashlightLight.Reset();
     const UStaticMesh* PickupMesh = nullptr;
@@ -191,6 +193,17 @@ void UKWFuseInteraction::InitializeFlashlight(APawn& Pawn)
         {
             GroundFlashlight = *It;
             PickupMesh = It->GetStaticMeshComponent()->GetStaticMesh();
+            // Ground_Flash_Spotlight is a separate actor attached to the tagged pickup.
+            TArray<AActor*> AttachedActors;
+            It->GetAttachedActors(AttachedActors);
+            for (AActor* Attached : AttachedActors)
+            {
+                if (USpotLightComponent* Beam = Attached->FindComponentByClass<USpotLightComponent>())
+                {
+                    GroundBeam = Beam;
+                    break;
+                }
+            }
             break;
         }
     }
@@ -411,9 +424,16 @@ float UKWFuseInteraction::GetProgress() const
 
 const USpotLightComponent* UKWFuseInteraction::GetActiveFlashlight() const
 {
-    const USpotLightComponent* Light = FlashlightLight.Get();
-    return bFlashlightPickedUp && FlashlightBatteryRemaining > 0.f && Light && Light->IsVisible() && !Light->bHiddenInGame
-        ? Light : nullptr;
+    if (bFlashlightPickedUp && IsFlashlightDepleted())
+    {
+        return nullptr;
+    }
+    if (!bFlashlightPickedUp && (!GroundFlashlight.IsValid() || GroundFlashlight->IsHidden()))
+    {
+        return nullptr;
+    }
+    const USpotLightComponent* Light = bFlashlightPickedUp ? FlashlightLight.Get() : GroundBeam.Get();
+    return Light && Light->IsVisible() && !Light->bHiddenInGame && !Light->GetOwner()->IsHidden() ? Light : nullptr;
 }
 
 float UKWFuseInteraction::GetFlashlightBatteryPercent() const
