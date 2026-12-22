@@ -39,9 +39,32 @@ bool FKWLightingOutageTest::RunTest(const FString& Parameters)
         TEXT("/Game/KeepWatchingGreybox/Materials/M_KW_Light.M_KW_Light")));
 
     AActor* Owner = World->SpawnActor<AActor>();
-    UKWLightingOutage* Outage = NewObject<UKWLightingOutage>(Owner);
+    UClass* ManagerClass = LoadClass<UKWLightingOutage>(nullptr,
+        TEXT("/Game/FirstPersonBP/Blueprints/BP_LightingManager.BP_LightingManager_C"));
+    TestNotNull(TEXT("Lighting manager Blueprint"), ManagerClass);
+    if (!ManagerClass)
+    {
+        return false;
+    }
+    UKWLightingOutage* Outage = NewObject<UKWLightingOutage>(Owner, ManagerClass);
     Outage->RegisterComponent();
     Owner->DispatchBeginPlay();
+
+    int32 Moves = 0;
+    Outage->BeginFlicker(0.1f, FSimpleDelegate::CreateLambda([&]()
+    {
+        TestFalse(TEXT("Relocation precedes restoration"), CeilingLight->IsVisible());
+        ++Moves;
+    }));
+    for (int32 Frame = 0; Frame < 5; ++Frame)
+    {
+        Outage->Update(1.f / 60.f);
+    }
+    TestFalse(TEXT("Fixture lights and fill stay dark"), CeilingLight->IsVisible() || BounceLight->IsVisible());
+    TestEqual(TEXT("No early teleport"), Moves, 0);
+    Outage->Update(1.f / 60.f);
+    TestTrue(TEXT("Both lights return after 0.1 seconds"), CeilingLight->IsVisible() && BounceLight->IsVisible());
+    TestEqual(TEXT("Teleport once"), Moves, 1);
 
     constexpr float Step = 1.f / 32.f;
     float Elapsed = 0.f;
@@ -62,6 +85,12 @@ bool FKWLightingOutageTest::RunTest(const FString& Parameters)
     const FName IntensityParameter(TEXT("Intensity"));
     TestTrue(TEXT("Fixture glow surges too"), Glow->K2_GetScalarParameterValue(IntensityParameter) > 20.f);
 
+    const float SurgeIntensity = CeilingLight->Intensity;
+    Outage->TriggerFlicker();
+    TestFalse(TEXT("Flicker masks a surge"), CeilingLight->IsVisible());
+    Outage->Update(0.1f);
+    TestEqual(TEXT("The Blueprint resumes the same surge"), CeilingLight->Intensity, SurgeIntensity);
+
     CeilingLight->SetIntensity(30.f);
     while (CeilingLight->IsVisible() && Elapsed < 41.f)
     {
@@ -77,6 +106,9 @@ bool FKWLightingOutageTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Fuse brightness applied during the surge is preserved"), CeilingLight->Intensity, 30.f);
 
     CeilingLight->SetIntensity(50.f);
+    Outage->BeginFlicker(0.1f, FSimpleDelegate());
+    Outage->Update(0.1f);
+    TestFalse(TEXT("A flicker cannot end the long outage"), CeilingLight->IsVisible());
     Outage->Update(15.f - Step);
     TestFalse(TEXT("The ceiling light stays off through the blackout"), CeilingLight->IsVisible());
     Outage->Update(Step);
@@ -90,6 +122,14 @@ bool FKWLightingOutageTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Restoration starts a new lit interval"), CeilingLight->IsVisible() && CeilingLight->Intensity == 50.f);
     Outage->Update(22.f);
     TestFalse(TEXT("The lights go out again in the next cycle"), CeilingLight->IsVisible());
+    Outage->Update(15.f);
+    Outage->TriggerOutage();
+    Outage->Update(0.25f);
+    TestTrue(TEXT("Manual trigger uses the same surge"), FMath::IsNearlyEqual(CeilingLight->Intensity, 100.f));
+    Outage->Update(0.25f);
+    TestTrue(TEXT("Manual trigger cuts power"), Outage->IsDark());
+    Outage->Update(15.f);
+    TestTrue(TEXT("Manual outage also restores"), !Outage->IsDark() && CeilingLight->IsVisible());
     return true;
 }
 #endif

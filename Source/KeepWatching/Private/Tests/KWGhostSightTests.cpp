@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "KWFuseInteraction.h"
+#include "KWLightingOutage.h"
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -71,6 +72,24 @@ bool FKWGhostReleaseTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Losing the beam resumes pursuit immediately"), Sight.Update(false, 0.001f, true));
     TestTrue(TEXT("Normal observation resumes when the lights return"), Sight.Update(true, 0.001f));
     TestTrue(TEXT("Normal release delay is restored"), Sight.Update(false, 0.07f));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKWGhostStareTest, "KeepWatching.Ghost.ContinuousStare",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKWGhostStareTest::RunTest(const FString& Parameters)
+{
+    KWGhostView::FStare Stare;
+    TestFalse(TEXT("Below threshold"), Stare.Update(true, 4.9f, 5.f));
+    TestFalse(TEXT("One frame without sight resets the stare"), Stare.Update(false, 0.01f, 5.f));
+    for (int32 Frame = 0; Frame < 300; ++Frame)
+    {
+        TestFalse(TEXT("Through five new seconds is safe"), Stare.Update(true, 1.f / 60.f, 5.f));
+    }
+    TestTrue(TEXT("Exceeding five seconds triggers"), Stare.Update(true, 0.01f, 5.f));
+    TestFalse(TEXT("No repeated trigger next frame"), Stare.Update(true, 0.01f, 5.f));
+    TestTrue(TEXT("Another full stare can trigger again"), Stare.Update(true, 5.f, 5.f));
     return true;
 }
 
@@ -167,6 +186,18 @@ bool FKWGroundBeamTest::RunTest(const FString& Parameters)
     UKWFuseInteraction* Interaction = NewObject<UKWFuseInteraction>(Player);
     Interaction->RegisterComponent();
     Interaction->InitializeFlashlight(*Pawn);
+    UClass* ManagerClass = LoadClass<UKWLightingOutage>(nullptr,
+        TEXT("/Game/FirstPersonBP/Blueprints/BP_LightingManager.BP_LightingManager_C"));
+    TestNotNull(TEXT("Lighting manager Blueprint"), ManagerClass);
+    if (!ManagerClass)
+    {
+        return false;
+    }
+    UKWLightingOutage* Lighting = NewObject<UKWLightingOutage>(Player, ManagerClass);
+    Lighting->RegisterComponent();
+    Lighting->BeginFlicker(0.1f, FSimpleDelegate());
+    TestNull(TEXT("The pickup beam goes dark"), Interaction->GetActiveFlashlight());
+    Lighting->Update(0.1f);
     TestTrue(TEXT("The pickup beam is available to ghost sight"),
         Interaction->GetActiveFlashlight() == Ground->SpotLightComponent);
     TestFalse(TEXT("The player's flashlight is still off"), Interaction->IsFlashlightOn());
@@ -180,9 +211,21 @@ bool FKWGroundBeamTest::RunTest(const FString& Parameters)
     Interaction->Press(*Player);
     TestTrue(TEXT("Flashlight picked up"), Interaction->IsFlashlightPickedUp());
     TestNull(TEXT("Picking up ends the ground beam"), Interaction->GetActiveFlashlight());
+    Lighting->BeginFlicker(0.1f, FSimpleDelegate());
+    Lighting->Update(0.1f);
+    TestNull(TEXT("A switched-off flashlight stays off"), Interaction->GetActiveFlashlight());
     HandBeam->SetVisibility(true);
+    Lighting->BeginFlicker(0.1f, FSimpleDelegate());
+    TestNull(TEXT("The held beam goes dark"), Interaction->GetActiveFlashlight());
+    Interaction->Update(*Player, 0.1f);
+    TestEqual(TEXT("The masked beam uses no battery"), Interaction->GetFlashlightBatteryRemaining(),
+        Interaction->GetFlashlightBatteryDuration());
+    Lighting->Update(0.1f);
     TestTrue(TEXT("Only the handheld beam works after pickup"), Interaction->GetActiveFlashlight() == HandBeam);
     Interaction->Update(*Player, Interaction->GetFlashlightBatteryDuration());
+    Lighting->BeginFlicker(0.1f, FSimpleDelegate());
+    Lighting->Update(0.1f);
+    TestTrue(TEXT("An empty flashlight stays hidden"), HandBeam->bHiddenInGame);
     TestNull(TEXT("An empty battery does not reactivate the ground beam"), Interaction->GetActiveFlashlight());
     return true;
 }

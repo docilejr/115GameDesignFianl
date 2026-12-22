@@ -1,9 +1,11 @@
 #include "KWGhostSight.h"
 #include "KWFuseInteraction.h"
+#include "KWLightingOutage.h"
 #include "KWPlayerController.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -16,6 +18,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "NavigationSystem.h"
+#include "NavigationData.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SceneView.h"
 #include "Sound/SoundBase.h"
@@ -140,6 +144,7 @@ void UKWGhostSight::BeginPlay()
     {
         if (Part->GetFName() == FName(TEXT("KillCollision")))
         {
+            KillTrigger = Part;
             Part->OnComponentBeginOverlap.AddUniqueDynamic(this, &UKWGhostSight::OnKillOverlap);
         }
     }
@@ -210,14 +215,26 @@ void UKWGhostSight::OnMoanFinished()
     ScheduleNextMoan();
 }
 
-bool UKWGhostSight::CanSeeMesh(const ACharacter& Ghost, APlayerController& Player) const
+bool KWGhostView::FStare::Update(bool bStaring, float DeltaSeconds, float Limit)
+{
+    Elapsed = bStaring ? Elapsed + DeltaSeconds : 0.f;
+    // A sum of 300 float time steps at 60 Hz is slightly greater than 5.
+    if (Elapsed > Limit + 1.e-6)
+    {
+        Elapsed = 0.f;
+        return true;
+    }
+    return false;
+}
+
+TOptional<bool> UKWGhostSight::CanSeeMesh(const ACharacter& Ghost, APlayerController& Player) const
 {
     ULocalPlayer* Local = Player.GetLocalPlayer();
     FSceneViewProjectionData View;
     if (!Local || !Local->ViewportClient || !Local->ViewportClient->Viewport ||
         !Local->GetProjectionData(Local->ViewportClient->Viewport, eSSP_FULL, View))
     {
-        return true; // Wait for a valid view during level startup or resize.
+        return {}; // Hold the ghost on startup or resize without counting a stare.
     }
 
     const USkeletalMeshComponent* Mesh = Ghost.GetMesh();
@@ -266,6 +283,7 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
     UBlackboardComponent* Board = AI ? AI->GetBlackboardComponent() : nullptr;
     if (!Board || !Observer.IsValid())
     {
+        Stare = {};
         return;
     }
 
@@ -274,6 +292,7 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
         LastController = AI;
         bRemovedOldTimer = false;
         Observation = KWGhostView::FObservation();
+        Stare = {};
     }
     // BP_GhostAIController starts this looping timer after setting TargetActor and
     // starting BT_Ghost. Replace its sole IsObserved writer, leaving both of those intact.
@@ -286,16 +305,26 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
 
     static const FName IsObserved(TEXT("IsObserved"));
     const AKWPlayerController* Player = Cast<AKWPlayerController>(Observer.Get());
-    const bool bBlackout = Player && Player->IsLightingBlackout();
-    bool bObserved;
-    if (bBlackout)
+    const UKWLightingOutage* Lighting = Player ? Player->GetLightingManager() : nullptr;
+    const bool bBlackout = Lighting && Lighting->IsDark();
+    const bool bFlickering = Lighting && Lighting->IsFlickering();
+    TOptional<bool> Visible;
+    bool bObserved = true; // Hold the ghost until the relocation frame.
+    if (bBlackout && !bFlickering)
     {
         const USpotLightComponent* Light = Player->GetInteraction().GetActiveFlashlight();
         bObserved = Light && Ghost->GetMesh() && KWGhostView::IsIlluminated(*Ghost->GetMesh(), *Light);
     }
-    else
+    if (bObserved && !bFlickering)
     {
-        bObserved = CanSeeMesh(*Ghost, *Observer.Get());
+        Visible = CanSeeMesh(*Ghost, *Observer.Get());
+        // A ground beam can freeze a ghost behind the player. It cannot count as staring.
+        bObserved = bBlackout || Visible.Get(true);
+    }
+    const bool bStaring = Visible.Get(false) && Player && Player->CanStare();
+    if (Stare.Update(bStaring, DeltaTime, StareSeconds))
+    {
+        StareLimitReached();
     }
     const bool bWatched = Observation.Update(bObserved, DeltaTime, bBlackout);
     if (bWatched != Board->GetValueAsBool(IsObserved))
@@ -309,6 +338,125 @@ void UKWGhostSight::TickComponent(float DeltaTime, ELevelTick TickType,
         AI->StopMovement();
         Ghost->GetCharacterMovement()->StopMovementImmediately();
     }
+}
+
+void UKWGhostSight::FlickerFixturesAndFlashlight(float Duration)
+{
+    const AKWPlayerController* Player = Cast<AKWPlayerController>(Observer.Get());
+    if (UKWLightingOutage* Lighting = Player ? Player->GetLightingManager() : nullptr)
+    {
+        Lighting->BeginFlicker(Duration,
+            FSimpleDelegate::CreateUObject(this, &UKWGhostSight::FinishStareFlicker));
+    }
+}
+
+void UKWGhostSight::FinishStareFlicker()
+{
+    // Measure at the instant of relocation, after any movement during the flicker.
+    APawn* Player = Observer.IsValid() ? Observer->GetPawn() : nullptr;
+    if (Player && GetOwner())
+    {
+        StareFlickerEnding(GetOwner()->GetDistanceTo(Player) / 100.f);
+    }
+}
+
+bool UKWGhostSight::TeleportToReachablePoint(float MinMeters, float MaxMeters)
+{
+    ACharacter* Ghost = Cast<ACharacter>(GetOwner());
+    APawn* Player = Observer.IsValid() ? Observer->GetPawn() : nullptr;
+    UWorld* World = GetWorld();
+    UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+    if (!Ghost || !Player || !Nav || MaxMeters <= 0.f || MaxMeters < MinMeters)
+    {
+        return false;
+    }
+
+    const FVector Feet = Player->GetNavAgentLocation();
+    const FNavAgentProperties& Agent = Ghost->GetNavAgentPropertiesRef();
+    const ANavigationData* Data = Nav->GetNavDataForProps(Agent, Feet);
+    FNavLocation Goal;
+    if (!Data || !Nav->ProjectPointToNavigation(Feet, Goal, FVector(75.f, 75.f, 100.f), Data))
+    {
+        return false;
+    }
+
+    UCapsuleComponent* Capsule = Ghost->GetCapsuleComponent();
+    const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+    const ECollisionChannel Channel = Capsule->GetCollisionObjectType();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(KWStareTeleport), false, Ghost);
+    FCollisionResponseParams Response;
+    Capsule->InitSweepCollisionParams(Query, Response);
+    UPrimitiveComponent* PlayerBody = Cast<UPrimitiveComponent>(Player->GetRootComponent());
+    const float MinCm = FMath::Max(0.f, MinMeters) * 100.f;
+    const float MaxCm = MaxMeters * 100.f;
+    const float StartAngle = FMath::FRandRange(0.f, 2.f * PI);
+    // Spread the attempts around the player even in a narrow corridor.
+    for (int32 Attempt = 0; Attempt < 128; ++Attempt)
+    {
+        const float Angle = StartAngle + Attempt * 2.39996323f; // Golden angle
+        const FVector Direction(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+        const FVector Sample = Goal.Location + Direction * FMath::FRandRange(MinCm, MaxCm);
+        FNavLocation Point;
+        if (!Nav->ProjectPointToNavigation(Sample, Point, FVector(125.f, 125.f, 80.f), Data))
+        {
+            continue;
+        }
+        // Recast heights are approximate. Place the actual capsule just above walkable ground.
+        FHitResult Floor;
+        const FVector Probe(0.f, 0.f, 50.f);
+        if (!World->LineTraceSingleByChannel(Floor, Point.Location + Probe, Point.Location - Probe,
+            Channel, Query, Response) || !Ghost->GetCharacterMovement()->IsWalkable(Floor))
+        {
+            continue;
+        }
+        const FVector Destination = Floor.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 2.f);
+        const float Distance = FVector::Dist(Player->GetActorLocation(), Destination);
+        if (Distance < MinCm || Distance > MaxCm ||
+            World->OverlapBlockingTestByChannel(Destination, FQuat::Identity, Channel,
+                Capsule->GetCollisionShape(), Query, Response))
+        {
+            continue;
+        }
+
+        // The lethal overlap extends beyond the movement capsule. Never teleport into a catch.
+        if (PlayerBody && KillTrigger.IsValid() && PlayerBody->OverlapComponent(
+            Destination + (KillTrigger->GetComponentLocation() - Ghost->GetActorLocation()),
+            KillTrigger->GetComponentQuat(), KillTrigger->GetCollisionShape()))
+        {
+            continue;
+        }
+
+        FPathFindingQuery PathQuery(Ghost, *Data, Point.Location, Goal.Location);
+        PathQuery.SetAllowPartialPaths(false);
+        const FPathFindingResult Path = Nav->FindPathSync(Agent, PathQuery);
+        if (!Path.IsSuccessful() || Path.IsPartial())
+        {
+            continue;
+        }
+        // A closed door can block a route baked into the school's static navigation mesh.
+        const auto& Points = Path.Path->GetPathPoints();
+        const FVector Lift(0.f, 0.f, HalfHeight);
+        const FCollisionShape Clearance = FCollisionShape::MakeCapsule(
+            Capsule->GetScaledCapsuleRadius(), HalfHeight - 10.f);
+        FCollisionQueryParams RouteQuery(Query);
+        RouteQuery.AddIgnoredActor(Player);
+        bool bBlocked = false;
+        for (int32 Index = 1; Index < Points.Num(); ++Index)
+        {
+            if (World->SweepTestByChannel(Points[Index - 1].Location + Lift,
+                Points[Index].Location + Lift, FQuat::Identity, Channel, Clearance, RouteQuery, Response))
+            {
+                bBlocked = true;
+                break;
+            }
+        }
+        if (!bBlocked && Ghost->SetActorLocation(Destination, false, nullptr, ETeleportType::TeleportPhysics))
+        {
+            Ghost->GetCharacterMovement()->StopMovementImmediately();
+            return true;
+        }
+    }
+    return false;
 }
 
 void UKWGhostSight::ForwardCatch()

@@ -57,6 +57,7 @@ class UKWFuseInteraction : public UActorComponent
 public:
     UKWFuseInteraction();
     void InitializeFlashlight(APawn& Pawn);
+    void SetFlashlightSuppressed(bool bSuppressed);
     AActor* GetGroundFlashlight() const { return GroundFlashlight.Get(); }
     void Update(APlayerController& Player, float DeltaSeconds);
     void Press(APlayerController& Player);
@@ -109,6 +110,8 @@ private:
     TWeakObjectPtr<UStaticMeshComponent> FlashlightMesh;
     TWeakObjectPtr<USpotLightComponent> FlashlightLight;
     bool bFlashlightPickedUp = false;
+    bool bFlashlightSuppressed = false;
+    bool bGroundBeamWasHidden = false;
     float FlashlightBatteryRemaining = 200.f;
     TMap<TWeakObjectPtr<AActor>, float> ProgressByBox;
     mutable TMap<TWeakObjectPtr<AActor>, FKWFuseFacing> FacingByBox;

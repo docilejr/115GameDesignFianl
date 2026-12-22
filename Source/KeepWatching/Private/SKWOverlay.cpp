@@ -1,5 +1,5 @@
 ﻿#include "SKWOverlay.h"
-#include "KWAchievementWidget.h"
+#include "KWMenuWidget.h"
 #include "KWFlashlightWidget.h"
 #include "KWFuseInteraction.h"
 #include "KWPlayerController.h"
@@ -113,7 +113,7 @@ void SKWOverlay::Show(EKWScreen Screen)
     {
         const bool bPlaying = Screen == EKWScreen::Playing;
         SetVisibility(bPlaying ? EVisibility::HitTestInvisible : EVisibility::Visible);
-        ChildSlot[bPlaying ? BuildPrompt() : BuildMenu(Screen)];
+        ChildSlot[bPlaying ? BuildPrompt() : BuildMenu()];
     }
 }
 
@@ -206,23 +206,7 @@ FReply SKWOverlay::OnPrimary()
 {
     if (Owner.IsValid())
     {
-        if (Owner->GetScreen() == EKWScreen::Caught || Owner->GetScreen() == EKWScreen::Escaped)
-        {
-            Owner->RestartLevelFromMenu();
-        }
-        else
-        {
-            Owner->PlayOrResume();
-        }
-    }
-    return FReply::Handled();
-}
-
-FReply SKWOverlay::OnRestart()
-{
-    if (Owner.IsValid())
-    {
-        Owner->RestartLevelFromMenu();
+        Owner->PlayOrResume();
     }
     return FReply::Handled();
 }
@@ -332,97 +316,15 @@ TSharedRef<SWidget> SKWOverlay::BuildTitle(bool bSettings)
         ];
 }
 
-TSharedRef<SWidget> SKWOverlay::BuildMenu(EKWScreen Screen)
+TSharedRef<SWidget> SKWOverlay::BuildMenu()
 {
-    const bool bCaught = Screen == EKWScreen::Caught;
-    const bool bEscaped = Screen == EKWScreen::Escaped;
-    const FText Restart = LOCTEXT("Restart", "重新開始");
-    const FText Heading = bCaught ? LOCTEXT("Caught", "你被抓住了") :
-        bEscaped ? LOCTEXT("Escaped", "逃離成功") : LOCTEXT("Pause", "遊戲暫停");
-    const FText Action = (bCaught || bEscaped) ? Restart : LOCTEXT("Resume", "繼續遊戲");
-
-    TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox)
-        + SVerticalBox::Slot().AutoHeight()
-        [
-            Label(Heading, 16, Amber)
-        ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 22)
-        [
-            SNew(STextBlock).Text(FText::FromString(bCaught ? TEXT("YOU DIED") : TEXT("KEEP WATCHING")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 34)).ColorAndOpacity(Paper)
-        ];
-
-    if ((bCaught || bEscaped) && Owner.IsValid())
+    if (UKWMenuWidget* Menu = Owner.IsValid() ? Owner->CreateMenuWidget() : nullptr)
     {
-        if (UKWAchievementWidget* Achievements = Owner->CreateAchievementWidget())
-        {
-            Panel->AddSlot().AutoHeight().Padding(0, 0, 0, 22)
-            [
-                Achievements->TakeWidget()
-            ];
-        }
+        TSharedRef<SWidget> View = Menu->TakeWidget();
+        Primary = Menu->GetPrimaryFocusWidget();
+        return View;
     }
-    Panel->AddSlot().AutoHeight()
-    [
-        SAssignNew(Primary, SButton)
-        .ButtonColorAndOpacity(Amber).ContentPadding(FMargin(18, 8))
-        .HAlign(HAlign_Center).OnClicked(this, &SKWOverlay::OnPrimary)
-        [Label(Action, 17, Ink)]
-    ];
-
-#if WITH_EDITOR
-    if (Owner.IsValid() && Owner->CanPreviewGrab())
-    {
-        Panel->AddSlot().AutoHeight().Padding(0, 7, 0, 0)
-        [
-            SNew(SButton).ContentPadding(FMargin(18, 7)).HAlign(HAlign_Center)
-            .ButtonColorAndOpacity(FLinearColor(0.42f, 0.045f, 0.035f))
-            .OnClicked_Lambda([this]()
-            {
-                if (Owner.IsValid())
-                {
-                    Owner->PreviewGrabInEditor();
-                }
-                return FReply::Handled();
-            })
-            [
-                SNew(STextBlock).Text(LOCTEXT("PreviewGrab", "PREVIEW GRAB"))
-                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 14)).ColorAndOpacity(Paper)
-            ]
-        ];
-    }
-#endif
-
-    if (Screen == EKWScreen::Paused)
-    {
-        Panel->AddSlot().AutoHeight().Padding(0, 7, 0, 0)
-        [
-            SNew(SButton).ContentPadding(FMargin(18, 6)).HAlign(HAlign_Center)
-            .ButtonColorAndOpacity(FLinearColor(0.19f, 0.23f, 0.23f))
-            .OnClicked(this, &SKWOverlay::OnRestart)[Label(Restart, 15, Paper)]
-        ];
-    }
-
-    AddVolumeControl(*Panel, 13, 22);
-    Panel->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
-    [
-        Label(LOCTEXT("Controls", "WASD 移動   ·   E 互動   ·   Esc / P 暫停"), 12, Muted)
-    ];
-
-    // Fit the whole card into a small PIE window while keeping its normal size at 1080p.
-    return SNew(SBorder).BorderImage(WhiteBrush())
-        .BorderBackgroundColor(FLinearColor(0.003f, 0.009f, 0.011f, 0.66f))
-        .Padding(FMargin(22, 12)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-        [
-            SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-            [
-                SNew(SBox).WidthOverride(410)
-                [
-                    SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(Ink)
-                    .Padding(FMargin(32, 25))[Panel]
-                ]
-            ]
-        ];
+    return SNullWidget::NullWidget;
 }
 
 TSharedRef<SSlider> SKWOverlay::AddVolumeControl(SVerticalBox& Panel, int32 TextSize, float TopPadding)

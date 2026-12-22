@@ -26,11 +26,10 @@ public:
 
 private:
     TSharedRef<SWidget> BuildTitle(bool bSettings);
-    TSharedRef<SWidget> BuildMenu(EKWScreen Screen);
+    TSharedRef<SWidget> BuildMenu();
     TSharedRef<SWidget> BuildPrompt();
     TSharedRef<SSlider> AddVolumeControl(SVerticalBox& Panel, int32 TextSize, float TopPadding);
     FReply OnPrimary();
-    FReply OnRestart();
     FReply OnTitleSettings();
     FReply OnQuit();
 

@@ -1,11 +1,11 @@
 #include "KWLightingOutage.h"
+#include "KWFuseInteraction.h"
 
 #include "Components/LightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Light.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
-#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
@@ -15,11 +15,6 @@ namespace
     const FName SchoolLightTag(TEXT("KW_Lights"));
     const FName SchoolLightFillTag(TEXT("KW_OutageFill"));
     const FName FixtureIntensityParameter(TEXT("Intensity"));
-    constexpr float MinLitSeconds = 20.f;
-    constexpr float MaxLitSeconds = 40.f;
-    constexpr float SurgeSeconds = 0.5f;
-    constexpr float DarkSeconds = 15.f;
-    constexpr float PeakMultiplier = 3.f;
 }
 
 UKWLightingOutage::UKWLightingOutage()
@@ -38,67 +33,136 @@ UKWLightingOutage::UKWLightingOutage()
 void UKWLightingOutage::BeginPlay()
 {
     Super::BeginPlay();
-    ScheduleOutage();
+    PlanNextOutage();
 }
 
 void UKWLightingOutage::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (IsFlickering())
+    {
+        OnFlickerEnding.Unbind();
+        FlickerRemaining = 0.f;
+        SetFlashlightSuppressed(false);
+        SetLightsVisible(true);
+    }
     RestoreLighting();
     Super::EndPlay(Reason);
 }
 
-void UKWLightingOutage::ScheduleOutage()
+void UKWLightingOutage::ScheduleOutage(float LitSeconds)
 {
-    Phase = EPhase::Lit;
-    SecondsRemaining = FMath::FRandRange(MinLitSeconds, MaxLitSeconds);
+    SecondsRemaining = FMath::Max(SurgeSeconds, LitSeconds);
+}
+
+void UKWLightingOutage::TriggerOutage()
+{
+    if (Phase == EPhase::Lit && !IsFlickering())
+    {
+        ScheduleOutage(SurgeSeconds);
+    }
+}
+
+void UKWLightingOutage::TriggerFlicker(float Duration)
+{
+    BeginFlicker(Duration, FSimpleDelegate());
+}
+
+void UKWLightingOutage::BeginFlicker(float Duration, FSimpleDelegate BeforeRestore)
+{
+    if (IsFlickering() || Duration <= 0.f)
+    {
+        return;
+    }
+    if (Phase == EPhase::Lit)
+    {
+        CollectLights();
+    }
+    FlickerRemaining = Duration;
+    OnFlickerEnding = MoveTemp(BeforeRestore);
+    FlickerStarted();
+}
+
+void UKWLightingOutage::SetFlashlightSuppressed(bool bSuppressed)
+{
+    if (UKWFuseInteraction* Interaction = GetOwner()->FindComponentByClass<UKWFuseInteraction>())
+    {
+        Interaction->SetFlashlightSuppressed(bSuppressed);
+    }
+}
+
+void UKWLightingOutage::ResumeFixtures()
+{
+    if (Phase != EPhase::Dark)
+    {
+        SetLightsVisible(true);
+        if (Phase == EPhase::Surging)
+        {
+            SurgeProgress(1.f - SecondsRemaining / SurgeSeconds);
+        }
+        else
+        {
+            Lights.Reset();
+        }
+    }
 }
 
 void UKWLightingOutage::Update(float DeltaSeconds)
 {
+    // Suspend the regular cycle, including a surge or blackout already in progress.
+    if (IsFlickering())
+    {
+        // Avoid a seventh dark frame at 60 Hz due to float subtraction.
+        if (DeltaSeconds + SMALL_NUMBER >= FlickerRemaining)
+        {
+            OnFlickerEnding.ExecuteIfBound();
+            OnFlickerEnding.Unbind();
+            FlickerRemaining = 0.f;
+            FlickerEnded();
+        }
+        else
+        {
+            FlickerRemaining -= DeltaSeconds;
+        }
+        return;
+    }
     SecondsRemaining -= DeltaSeconds;
 
-    if (Phase == EPhase::Lit && SecondsRemaining <= SurgeSeconds && !BeginSurge())
+    if (Phase == EPhase::Lit && SecondsRemaining <= SurgeSeconds)
     {
-        ScheduleOutage();
-        return;
+        if (!CollectLights())
+        {
+            PlanNextOutage();
+            return;
+        }
+        Phase = EPhase::Surging;
     }
 
     if (Phase == EPhase::Surging)
     {
         if (SecondsRemaining > 0.f)
         {
-            const float Alpha = 1.f - SecondsRemaining / SurgeSeconds;
-            SetSurgeMultiplier(FMath::Lerp(1.f, PeakMultiplier, Alpha));
+            SurgeProgress(1.f - SecondsRemaining / SurgeSeconds);
             return;
         }
 
-        // Remove the surge before hiding the lights. The level Blueprint can keep
-        // setting their normal intensity during the blackout.
-        SetSurgeMultiplier(1.f);
-        for (const FLightState& Entry : Lights)
-        {
-            if (ULightComponent* Light = Entry.Component.Get())
-            {
-                Light->SetVisibility(false);
-            }
-        }
-        if (FixtureGlow)
-        {
-            FixtureGlow->SetScalarParameterValue(FixtureIntensityParameter, 0.f);
-        }
-        UGameplayStatics::PlaySound2D(this, OutageSound);
-        Phase = EPhase::Dark;
-        SecondsRemaining = DarkSeconds;
+        BlackoutDue();
     }
     else if (Phase == EPhase::Dark && SecondsRemaining <= 0.f)
     {
-        RestoreLighting();
-        UGameplayStatics::PlaySound2D(this, RestoreSound);
-        ScheduleOutage();
+        RestorationDue();
     }
 }
 
-bool UKWLightingOutage::BeginSurge()
+void UKWLightingOutage::CutPower(float Duration)
+{
+    // The level Blueprint can keep setting fuse brightness during the blackout.
+    SetSurgeMultiplier(1.f);
+    SetLightsVisible(false);
+    Phase = EPhase::Dark;
+    SecondsRemaining = Duration;
+}
+
+bool UKWLightingOutage::CollectLights()
 {
     UWorld* World = GetWorld();
     for (TActorIterator<ALight> It(World); It; ++It)
@@ -135,8 +199,22 @@ bool UKWLightingOutage::BeginSurge()
         }
     }
 
-    Phase = EPhase::Surging;
     return true;
+}
+
+void UKWLightingOutage::SetLightsVisible(bool bVisible)
+{
+    for (const FLightState& Entry : Lights)
+    {
+        if (ULightComponent* Light = Entry.Component.Get())
+        {
+            Light->SetVisibility(bVisible);
+        }
+    }
+    if (FixtureGlow)
+    {
+        FixtureGlow->SetScalarParameterValue(FixtureIntensityParameter, bVisible ? NormalFixtureGlow : 0.f);
+    }
 }
 
 void UKWLightingOutage::SetSurgeMultiplier(float Multiplier)
@@ -168,17 +246,8 @@ void UKWLightingOutage::RestoreLighting()
     }
     else if (Phase == EPhase::Dark)
     {
-        for (const FLightState& Entry : Lights)
-        {
-            if (ULightComponent* Light = Entry.Component.Get())
-            {
-                Light->SetVisibility(true);
-            }
-        }
-        if (FixtureGlow)
-        {
-            FixtureGlow->SetScalarParameterValue(FixtureIntensityParameter, NormalFixtureGlow);
-        }
+        SetLightsVisible(true);
     }
     Lights.Reset();
+    Phase = EPhase::Lit;
 }

@@ -1,6 +1,6 @@
 #include "KWPlayerController.h"
 #include "Containers/Ticker.h"
-#include "KWAchievementWidget.h"
+#include "KWMenuWidget.h"
 #include "KWFlashlightWidget.h"
 #include "KWFuseInteraction.h"
 #include "KWGameInstance.h"
@@ -33,9 +33,10 @@ AKWPlayerController::AKWPlayerController()
 {
     PlayerCameraManagerClass = AKWHorrorCameraManager::StaticClass();
     Interaction = CreateDefaultSubobject<UKWFuseInteraction>(TEXT("FuseInteraction"));
-    LightingOutage = CreateDefaultSubobject<UKWLightingOutage>(TEXT("LightingOutage"));
+    LightingManagerClass = FSoftClassPath(TEXT("/Game/FirstPersonBP/Blueprints/BP_LightingManager.BP_LightingManager_C"));
     static ConstructorHelpers::FClassFinder<ACharacter> Ghost(TEXT("/Game/GhostAI/BP_GhostCharacter"));
     GhostClass = Ghost.Class;
+    GhostSightClass = FSoftClassPath(TEXT("/Game/GhostAI/BP_GhostStare.BP_GhostStare_C"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> CatchSequence(
         TEXT("/Game/KeepWatchingArt/Ghost/Ghost_Catch_V2.Ghost_Catch_V2"));
     GhostCatchSequence = CatchSequence.Object;
@@ -47,7 +48,9 @@ AKWPlayerController::AKWPlayerController()
     OpeningWakeSound = WakeSound.Object;
     TitleWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/titles/WBP_TitleScreen.WBP_TitleScreen_C"));
     FlashlightWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Flashlight/WBP_FlashlightHUD.WBP_FlashlightHUD_C"));
-    AchievementWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Achievements/WBP_Achievements.WBP_Achievements_C"));
+    PauseWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Menus/WBP_PauseScreen.WBP_PauseScreen_C"));
+    CaughtWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Menus/WBP_CaughtScreen.WBP_CaughtScreen_C"));
+    EscapeWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Menus/WBP_EscapeScreen.WBP_EscapeScreen_C"));
 }
 
 void AKWPlayerController::SetupInputComponent()
@@ -84,6 +87,14 @@ void AKWPlayerController::TryInitialize()
     if (!ensure(Game))
     {
         return;
+    }
+
+    // One manager per local game. Register it before any ghost can request a flicker.
+    UClass* ManagerClass = LightingManagerClass.LoadSynchronous();
+    if (ensure(ManagerClass))
+    {
+        LightingManager = NewObject<UKWLightingOutage>(this, ManagerClass);
+        LightingManager->RegisterComponent();
     }
 
     SpawnHandle = GetWorld()->AddOnActorSpawnedHandler(
@@ -176,7 +187,10 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
         }
         UpdateGhostProximity(DeltaTime);
         Interaction->Update(*this, DeltaTime);
-        LightingOutage->Update(DeltaTime);
+        if (LightingManager)
+        {
+            LightingManager->Update(DeltaTime);
+        }
     }
 }
 
@@ -208,7 +222,13 @@ void AKWPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 bool AKWPlayerController::IsLightingBlackout() const
 {
-    return LightingOutage->IsDark();
+    return LightingManager && LightingManager->IsDark();
+}
+
+bool AKWPlayerController::CanStare() const
+{
+    return Screen == EKWScreen::Playing && GetPawn() &&
+        (!EyesClosed.IsValid() || !EyesClosed->GetPropertyValue_InContainer(GetPawn()));
 }
 
 void AKWPlayerController::RegisterGhost(AActor* Actor)
@@ -221,7 +241,8 @@ void AKWPlayerController::RegisterGhost(AActor* Actor)
     UKWGhostSight* Sight = Actor->FindComponentByClass<UKWGhostSight>();
     if (!Sight)
     {
-        Sight = NewObject<UKWGhostSight>(Actor);
+        UClass* SightClass = GhostSightClass.LoadSynchronous();
+        Sight = NewObject<UKWGhostSight>(Actor, ensure(SightClass) ? SightClass : UKWGhostSight::StaticClass());
         Sight->RegisterComponent();
     }
     Sight->ObserveFrom(this);
@@ -411,15 +432,17 @@ void AKWPlayerController::SaveMasterVolume()
     }
 }
 
-UKWAchievementWidget* AKWPlayerController::CreateAchievementWidget()
+UKWMenuWidget* AKWPlayerController::CreateMenuWidget()
 {
-    UClass* WidgetClass = AchievementWidgetClass.LoadSynchronous();
-    if (!WidgetClass)
+    const auto& MenuClass = Screen == EKWScreen::Caught ? CaughtWidgetClass :
+        Screen == EKWScreen::Escaped ? EscapeWidgetClass : PauseWidgetClass;
+    UClass* WidgetClass = MenuClass.LoadSynchronous();
+    if (!ensure(WidgetClass))
     {
         return nullptr;
     }
-    UKWAchievementWidget* Widget = CreateWidget<UKWAchievementWidget>(this, WidgetClass);
-    if (Widget)
+    UKWMenuWidget* Widget = CreateWidget<UKWMenuWidget>(this, WidgetClass);
+    if (Widget && Screen != EKWScreen::Paused)
     {
         Widget->ShowResults(Run.Results(Screen == EKWScreen::Escaped, GetWorld()->GetTimeSeconds(),
             Interaction->IsFlashlightPickedUp()));

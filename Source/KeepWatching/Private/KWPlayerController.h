@@ -13,9 +13,10 @@ class USoundCue;
 struct FMinimalViewInfo;
 struct FKWGrabShot;
 struct FKWOpeningShot;
-class UKWAchievementWidget;
+class UKWMenuWidget;
 class UKWFlashlightWidget;
 class UKWFuseInteraction;
+class UKWGhostSight;
 class UKWLightingOutage;
 class UKWTitleWidget;
 
@@ -53,10 +54,13 @@ public:
     float GetGhostProximity() const { return GhostProximity; }
     EKWScreen GetScreen() const { return Screen; }
     bool IsLightingBlackout() const;
+    bool CanStare() const;
+    UFUNCTION(BlueprintPure, Category = "Lighting")
+    UKWLightingOutage* GetLightingManager() const { return LightingManager; }
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
     UKWTitleWidget* GetOrCreateTitleWidget();
     UKWFlashlightWidget* GetOrCreateFlashlightWidget();
-    UKWAchievementWidget* CreateAchievementWidget();
+    UKWMenuWidget* CreateMenuWidget();
 
 protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -85,11 +89,17 @@ private:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction", meta = (AllowPrivateAccess = "true"))
     UKWFuseInteraction* Interaction;
 
-    UPROPERTY()
-    UKWLightingOutage* LightingOutage;
+    UPROPERTY(EditDefaultsOnly, Category = "Lighting")
+    TSoftClassPtr<UKWLightingOutage> LightingManagerClass;
+
+    UPROPERTY(Transient)
+    UKWLightingOutage* LightingManager = nullptr;
 
     UPROPERTY()
     TSubclassOf<ACharacter> GhostClass;
+
+    UPROPERTY()
+    TSoftClassPtr<UKWGhostSight> GhostSightClass;
 
     UPROPERTY()
     UAnimSequence* GhostCatchSequence;
@@ -113,7 +123,13 @@ private:
     UKWFlashlightWidget* FlashlightWidget = nullptr;
 
     UPROPERTY(EditDefaultsOnly, Category = "UI")
-    TSoftClassPtr<UKWAchievementWidget> AchievementWidgetClass;
+    TSoftClassPtr<UKWMenuWidget> PauseWidgetClass;
+
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSoftClassPtr<UKWMenuWidget> CaughtWidgetClass;
+
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    TSoftClassPtr<UKWMenuWidget> EscapeWidgetClass;
 
     FKWRun Run;
     TWeakObjectPtr<UBoolProperty> EyesClosed;

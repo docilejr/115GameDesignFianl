@@ -233,7 +233,7 @@ void UKWFuseInteraction::InitializeFlashlight(APawn& Pawn)
             if (Light->GetAttachParent() == Camera)
             {
                 FlashlightLight = Light;
-                Light->SetHiddenInGame(!bFlashlightPickedUp || FlashlightBatteryRemaining <= 0.f);
+                Light->SetHiddenInGame(bFlashlightSuppressed || !bFlashlightPickedUp || IsFlashlightDepleted());
                 Light->SetVisibility(false);
                 break;
             }
@@ -362,7 +362,7 @@ void UKWFuseInteraction::Press(APlayerController& Player)
         FlashlightMesh->SetHiddenInGame(false);
         if (USpotLightComponent* Light = FlashlightLight.Get())
         {
-            Light->SetHiddenInGame(FlashlightBatteryRemaining <= 0.f);
+            Light->SetHiddenInGame(bFlashlightSuppressed || IsFlashlightDepleted());
             Light->SetVisibility(false);
         }
         TArray<AActor*> AttachedActors;
@@ -420,6 +420,24 @@ void UKWFuseInteraction::LeaveGameplay()
 float UKWFuseInteraction::GetProgress() const
 {
     return ProgressByBox.FindRef(Focus);
+}
+
+void UKWFuseInteraction::SetFlashlightSuppressed(bool bSuppressed)
+{
+    // The pawn Blueprint owns the visibility switch. Mask its output independently.
+    bFlashlightSuppressed = bSuppressed;
+    if (USpotLightComponent* Light = FlashlightLight.Get())
+    {
+        Light->SetHiddenInGame(bSuppressed || !bFlashlightPickedUp || IsFlashlightDepleted());
+    }
+    if (USpotLightComponent* Beam = GroundBeam.Get())
+    {
+        if (bSuppressed)
+        {
+            bGroundBeamWasHidden = Beam->bHiddenInGame;
+        }
+        Beam->SetHiddenInGame(bSuppressed || bGroundBeamWasHidden);
+    }
 }
 
 const USpotLightComponent* UKWFuseInteraction::GetActiveFlashlight() const
