@@ -451,15 +451,23 @@ void AKWPlayerController::SaveMasterVolume()
 
 UKWMenuWidget* AKWPlayerController::CreateMenuWidget()
 {
-    const auto& MenuClass = Screen == EKWScreen::Caught ? CaughtWidgetClass :
+    const bool bCaught = Screen == EKWScreen::Grabbing || Screen == EKWScreen::Caught;
+    const auto& MenuClass = bCaught ? CaughtWidgetClass :
         Screen == EKWScreen::Escaped ? EscapeWidgetClass : PauseWidgetClass;
-    UClass* WidgetClass = MenuClass.LoadSynchronous();
-    if (!ensure(WidgetClass))
+    UKWMenuWidget* Widget = bCaught ? PendingCaughtMenu : nullptr;
+    if (!Widget)
     {
-        return nullptr;
+        UClass* WidgetClass = MenuClass.LoadSynchronous();
+        if (!ensure(WidgetClass))
+        {
+            return nullptr;
+        }
+        Widget = CreateWidget<UKWMenuWidget>(this, WidgetClass);
     }
-    UKWMenuWidget* Widget = CreateWidget<UKWMenuWidget>(this, WidgetClass);
-    if (Widget && Screen != EKWScreen::Paused)
+
+    // Reuse the widget that supplied the fade color when the catch animation ends.
+    PendingCaughtMenu = Screen == EKWScreen::Grabbing ? Widget : nullptr;
+    if (Widget && (Screen == EKWScreen::Caught || Screen == EKWScreen::Escaped))
     {
         const float Now = GetWorld()->GetTimeSeconds();
         const float Elapsed = FMath::Max(0.f, Now - Run.StartTime);

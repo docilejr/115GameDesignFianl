@@ -86,20 +86,36 @@ void SKWOverlay::Show(EKWScreen Screen)
         SetVisibility(EVisibility::HitTestInvisible);
         return;
     }
-    if (Screen == EKWScreen::Grabbing)
+    if (Screen == EKWScreen::Grabbing || Screen == EKWScreen::Caught)
     {
-        SetVisibility(EVisibility::HitTestInvisible);
+        const bool bGrabbing = Screen == EKWScreen::Grabbing;
+        SetVisibility(bGrabbing ? EVisibility::HitTestInvisible : EVisibility::Visible);
+        TSharedRef<SWidget> Content = SNullWidget::NullWidget;
+        if (bGrabbing)
+        {
+            const UKWMenuWidget* Menu = Owner.IsValid() ? Owner->CreateMenuWidget() : nullptr;
+            const FLinearColor BackdropColor = Menu ? Menu->GetBackdropColor() : FLinearColor::Transparent;
+            Content =
+                SNew(SImage).Image(WhiteBrush())
+                .ColorAndOpacity_Lambda([this, BackdropColor]
+                {
+                    const float Fade = Owner.IsValid() ? Owner->GetGrabFade() : 1.f;
+                    FLinearColor Color = BackdropColor;
+                    Color.A *= Fade;
+                    return FSlateColor(Color);
+                });
+        }
+        else
+        {
+            Content = BuildMenu();
+        }
+
         ChildSlot
         [
             SNew(SBackgroundBlur).Padding(0.f).ForceVolatile(true)
             .BlurStrength_Lambda([this] { return Owner.IsValid() ? Owner->GetGrabBlurStrength() : 0.f; })
             [
-                SNew(SImage).Image(WhiteBrush())
-                .ColorAndOpacity_Lambda([this]
-                {
-                    const float Fade = Owner.IsValid() ? Owner->GetGrabFade() : 1.f;
-                    return FSlateColor(FLinearColor(0.06f, 0.06f, 0.065f, 0.68f * Fade));
-                })
+                Content
             ]
         ];
         return;

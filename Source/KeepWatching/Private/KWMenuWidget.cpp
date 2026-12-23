@@ -56,6 +56,21 @@ void UKWMenuWidget::NativeConstruct()
     {
         MainMenuButton->OnClicked.AddUniqueDynamic(this, &UKWMenuWidget::ReturnToMainMenu);
     }
+    if (ResultImage)
+    {
+        for (UButton* Button : { RestartButton, MainMenuButton })
+        {
+            if (Button)
+            {
+                FButtonStyle Style = Button->WidgetStyle;
+                Style.SetHovered(Style.Normal).SetPressedPadding(Style.NormalPadding);
+                Button->SetStyle(Style);
+                Button->OnHovered.AddUniqueDynamic(this, &UKWMenuWidget::UpdateResultButtonLabels);
+                Button->OnUnhovered.AddUniqueDynamic(this, &UKWMenuWidget::UpdateResultButtonLabels);
+            }
+        }
+        UpdateResultButtonLabels();
+    }
     if (PreviewGrabButton)
     {
         bool bShowPreview = false;
@@ -96,6 +111,18 @@ void UKWMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
     }
 }
 
+void UKWMenuWidget::UpdateResultButtonLabels()
+{
+    static const FSlateColor HoverColor(FLinearColor::FromSRGBColor(FColor(255, 196, 108)));
+    for (UButton* Button : { RestartButton, MainMenuButton })
+    {
+        if (UTextBlock* Label = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr)
+        {
+            Label->SetColorAndOpacity(Button->IsHovered() ? HoverColor : FSlateColor(FLinearColor::White));
+        }
+    }
+}
+
 void UKWMenuWidget::AdvanceIntroAnimation(float DeltaSeconds)
 {
     if (!AnimatedContent || !bPlayingIntro)
@@ -131,6 +158,11 @@ TSharedPtr<SWidget> UKWMenuWidget::GetPrimaryFocusWidget() const
 {
     UButton* Primary = ResumeButton ? ResumeButton : RestartButton;
     return Primary ? Primary->GetCachedWidget() : nullptr;
+}
+
+FLinearColor UKWMenuWidget::GetBackdropColor() const
+{
+    return Backdrop ? Backdrop->BrushColor * Backdrop->Background.GetTint(FWidgetStyle()) : FLinearColor::Transparent;
 }
 
 void UKWMenuWidget::ShowResults(const FKWAchievements& Results, float ElapsedSeconds, bool bInFadeBackdrop)

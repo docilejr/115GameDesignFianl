@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -26,6 +27,7 @@ namespace
     constexpr float RepairSeconds = 5.f;
     const FName ObjectiveTag(TEXT("KW_Objectives"));
     const FName FlashlightTag(TEXT("KW_FlashlightPickup"));
+    const FName RepairFaceSocket(TEXT("RepairFace"));
 
     // The view eases in to the box on E, then keeps pushing in until the repair completes.
     constexpr float CloseUpBlendIn = 0.8f;
@@ -55,7 +57,7 @@ namespace
         return Result->GetPropertyValue_InContainer(Params.GetStructMemory());
     }
 
-    FKWFuseFacing MeasureFuse(AActor& Box, const UWorld& World)
+    FKWFuseFacing MeasureFuse(AActor& Box)
     {
         FKWFuseFacing Facing;
         const AStaticMeshActor* MeshActor = Cast<AStaticMeshActor>(&Box);
@@ -67,61 +69,33 @@ namespace
             return Facing;
         }
 
+        const UStaticMeshSocket* RepairFace = Asset->FindSocket(RepairFaceSocket);
+        if (!RepairFace)
+        {
+            return Facing;
+        }
+
         const FTransform& Transform = Mesh->GetComponentTransform();
         const FBox Local = Asset->GetBoundingBox();
         const FVector Half = Local.GetExtent() * Transform.GetScale3D().GetAbs();
         Facing.Center = Transform.TransformPosition(Local.GetCenter());
 
-        // The most vertical mesh axis is the height. Of the other two, the thinner one runs
-        // through the door and out the back, whichever way the mesh was imported or rotated.
-        const FVector Axes[3] = { Transform.GetUnitAxis(EAxis::X), Transform.GetUnitAxis(EAxis::Y),
-                                  Transform.GetUnitAxis(EAxis::Z) };
-        int32 Up = 0;
-        for (int32 Axis = 1; Axis < 3; ++Axis)
-        {
-            if (FMath::Abs(Axes[Axis].Z) > FMath::Abs(Axes[Up].Z))
-            {
-                Up = Axis;
-            }
-        }
-        const int32 A = (Up + 1) % 3;
-        const int32 B = (Up + 2) % 3;
-        const int32 Depth = Half[A] <= Half[B] ? A : B;
-        Facing.HalfHeight = Half[Up];
-        Facing.HalfDepth = Half[Depth];
-        Facing.HalfWidth = Half[Depth == A ? B : A];
-        Facing.Front = Axes[Depth].GetSafeNormal2D();
-
-        // A wall-mounted box has its back against the wall, so the door is on the open side.
-        // A free-standing box (or one boxed in on both sides) can be used from either face.
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(KWFuseFacing), false, &Box);
-        const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
-        const float Probe = Facing.HalfDepth + 40.f;
-        const bool bFrontBlocked = World.LineTraceTestByObjectType(
-            Facing.Center, Facing.Center + Facing.Front * Probe, Walls, Query);
-        const bool bBackBlocked = World.LineTraceTestByObjectType(
-            Facing.Center, Facing.Center - Facing.Front * Probe, Walls, Query);
-        if (bFrontBlocked == bBackBlocked)
-        {
-            Facing.bTwoSided = true;
-        }
-        else if (bFrontBlocked)
-        {
-            Facing.Front = -Facing.Front;
-        }
+        Facing.RepairPoint = Transform.TransformPosition(RepairFace->RelativeLocation);
+        Facing.Front = Transform.TransformVector(RepairFace->RelativeRotation.Vector()).GetSafeNormal2D();
+        const FRotationMatrix Orientation(RepairFace->RelativeRotation);
+        Facing.HalfDepth = FVector::DotProduct(Half, Orientation.GetUnitAxis(EAxis::X).GetAbs());
+        Facing.HalfWidth = FVector::DotProduct(Half, Orientation.GetUnitAxis(EAxis::Y).GetAbs());
+        Facing.HalfHeight = FVector::DotProduct(Half, Orientation.GetUnitAxis(EAxis::Z).GetAbs());
         return Facing;
     }
 }
 
-bool KWFuseView::IsInFront(const FVector& Front, bool bTwoSided, const FVector& ToPawn)
+bool KWFuseView::CanRepairFrom(const FVector& Front, const FVector& ToPawn, const FVector& HitNormal)
 {
-    constexpr float MinFacing = 0.64f; // About 50 degrees either side of straight on.
-    if (Front.IsNearlyZero())
-    {
-        return true;
-    }
-    const float Facing = FVector::DotProduct(Front, ToPawn);
-    return (bTwoSided ? FMath::Abs(Facing) : Facing) >= MinFacing;
+    constexpr float MinApproach = 0.7071f; // 45 degrees from the front panel.
+    constexpr float MinFrontNormal = 0.5f; // Allow bevels and raised parts of the panel.
+    return FVector::DotProduct(Front, ToPawn.GetSafeNormal2D()) >= MinApproach &&
+        FVector::DotProduct(Front, HitNormal) >= MinFrontNormal;
 }
 
 float KWFuseView::CloseUpDistance(float HalfWidth, float HalfHeight, float FOV, float Aspect, float Fill)
@@ -177,7 +151,7 @@ const FKWFuseFacing& UKWFuseInteraction::GetFacing(AActor& Box) const
     {
         return *Known;
     }
-    return FacingByBox.Add(&Box, MeasureFuse(Box, *GetWorld()));
+    return FacingByBox.Add(&Box, MeasureFuse(Box));
 }
 
 void UKWFuseInteraction::InitializeFlashlight(APawn& Pawn)
@@ -254,7 +228,8 @@ AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
     Player.GetPlayerViewPoint(Eye, Rotation);
     FHitResult Hit;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(KWFuseInteraction), false, Pawn);
-    if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Rotation.Vector() * Reach, ECC_Visibility, Query))
+    const FVector TraceEnd = Eye + Rotation.Vector() * Reach;
+    if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, TraceEnd, ECC_Visibility, Query))
     {
         return nullptr;
     }
@@ -270,11 +245,20 @@ AActor* UKWFuseInteraction::FindTarget(APlayerController& Player) const
     }
     if (IsGreyboxFuse(*Target))
     {
-        // Only usable while standing in front of the door, not from the side or behind.
+        if (ProgressByBox.FindRef(Target) >= 1.f)
+        {
+            return nullptr;
+        }
+
+        // The simple collision hull can register a hit on an empty corner or the open door.
+        // Check the rendered surface before offering to repair.
+        Query.bTraceComplex = true;
+        FHitResult Surface;
         const FKWFuseFacing& Facing = GetFacing(*Target);
-        const FVector ToPawn = (Pawn->GetActorLocation() - Facing.Center).GetSafeNormal2D();
-        const bool bInFront = KWFuseView::IsInFront(Facing.Front, Facing.bTwoSided, ToPawn);
-        return bInFront && ProgressByBox.FindRef(Target) < 1.f ? Target : nullptr;
+        return GetWorld()->LineTraceSingleByChannel(Surface, Eye, TraceEnd, ECC_Visibility, Query) &&
+            Surface.GetActor() == Target &&
+            KWFuseView::CanRepairFrom(Facing.Front, Pawn->GetActorLocation() - Facing.RepairPoint, Surface.ImpactNormal)
+            ? Target : nullptr;
     }
     return CanUseRepairInterface(*Target) ? Target : nullptr;
 }
@@ -502,14 +486,9 @@ void UKWFuseInteraction::BeginCloseUp(APlayerController& Player, AActor& Box)
         return;
     }
 
-    // Look at the door from the side the player is standing on.
+    // Frame the box from its repair side.
     const FKWFuseFacing& Facing = GetFacing(Box);
-    const FVector ToPawn = (Pawn->GetActorLocation() - Facing.Center).GetSafeNormal2D();
-    FVector Front = Facing.Front.IsNearlyZero() ? ToPawn : Facing.Front;
-    if (Facing.bTwoSided && FVector::DotProduct(Front, ToPawn) < 0.f)
-    {
-        Front = -Front;
-    }
+    const FVector& Front = Facing.Front;
     if (Front.IsNearlyZero())
     {
         return;

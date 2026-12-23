@@ -129,6 +129,9 @@ private:
     UPROPERTY(EditDefaultsOnly, Category = "UI")
     TSoftClassPtr<UKWMenuWidget> CaughtWidgetClass;
 
+    UPROPERTY(Transient)
+    UKWMenuWidget* PendingCaughtMenu = nullptr;
+
     UPROPERTY(EditDefaultsOnly, Category = "UI")
     TSoftClassPtr<UKWMenuWidget> EscapeWidgetClass;
 

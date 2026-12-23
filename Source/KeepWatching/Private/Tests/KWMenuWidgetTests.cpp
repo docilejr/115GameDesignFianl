@@ -72,6 +72,34 @@ bool FKWMenuWidgetTest::RunTest(const FString& Parameters)
             TestNull(TEXT("End screens omit volume label"), Percent);
             TestNull(TEXT("End screens have no MenuPanel bounding box"), Menu->GetWidgetFromName(TEXT("MenuPanel")));
 
+            for (UButton* Button : { Restart, MainMenu })
+            {
+                UTextBlock* Caption = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
+                TestNotNull(TEXT("Result button has a text label"), Caption);
+                if (!Caption)
+                {
+                    return false;
+                }
+                TestTrue(TEXT("Pressing a result button keeps the label in place"),
+                    Button->WidgetStyle.PressedPadding == Button->WidgetStyle.NormalPadding);
+                const auto SlateButton = Button->GetCachedWidget();
+                if (!SlateButton.IsValid())
+                {
+                    AddError(TEXT("Result button has no Slate widget"));
+                    return false;
+                }
+                const FPointerEvent PointerEvent;
+                TestEqual(TEXT("Result label starts white"),
+                    Caption->ColorAndOpacity.GetSpecifiedColor(), FLinearColor::White);
+                SlateButton->OnMouseEnter(SlateButton->GetCachedGeometry(), PointerEvent);
+                TestEqual(TEXT("Hovered result label turns orange"),
+                    Caption->ColorAndOpacity.GetSpecifiedColor(),
+                    FLinearColor::FromSRGBColor(FColor(255, 196, 108)));
+                SlateButton->OnMouseLeave(PointerEvent);
+                TestEqual(TEXT("Result label returns to white"),
+                    Caption->ColorAndOpacity.GetSpecifiedColor(), FLinearColor::White);
+            }
+
             UImage* Banner = Cast<UImage>(Menu->GetWidgetFromName(TEXT("ResultImage")));
             TestNotNull(TEXT("End screen has custom result banner image"), Banner);
             if (Banner)
@@ -102,7 +130,7 @@ bool FKWMenuWidgetTest::RunTest(const FString& Parameters)
             }
 
             UBorder* Backdrop = Cast<UBorder>(Menu->GetWidgetFromName(TEXT("Backdrop")));
-            TestNotNull(TEXT("End screen has gray overlay backdrop"), Backdrop);
+            TestNotNull(TEXT("End screen has an overlay backdrop"), Backdrop);
             if (Backdrop)
             {
                 TestTrue(TEXT("Backdrop is semi-transparent"),

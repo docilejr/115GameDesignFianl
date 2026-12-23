@@ -26,6 +26,7 @@ public:
     static FText FormatRunTime(float ElapsedSeconds);
 
     TSharedPtr<SWidget> GetPrimaryFocusWidget() const;
+    FLinearColor GetBackdropColor() const;
     void ShowResults(const FKWAchievements& Results, float ElapsedSeconds = 0.f, bool bInFadeBackdrop = true);
     void AdvanceIntroAnimation(float DeltaSeconds);
     float GetIntroProgress() const { return IntroDuration > 0.f ? FMath::Clamp(IntroElapsed / IntroDuration, 0.f, 1.f) : 1.f; }
@@ -74,6 +75,9 @@ protected:
 
 private:
     void ApplyIntroAnimation(float Alpha);
+
+    UFUNCTION()
+    void UpdateResultButtonLabels();
 
     UFUNCTION()
     void Resume();
