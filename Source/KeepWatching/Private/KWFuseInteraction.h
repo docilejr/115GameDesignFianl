@@ -16,9 +16,7 @@ class UStaticMeshComponent;
 
 namespace KWFuseView
 {
-    // Front is the horizontal direction the box's door faces (zero when unknown, which allows any side).
-    // ToPawn is the horizontal unit direction from the box to the player.
-    bool IsInFront(const FVector& Front, bool bTwoSided, const FVector& ToPawn);
+    bool CanRepairFrom(const FVector& Front, const FVector& ToPawn, const FVector& HitNormal);
 
     // Distance from the door at which a face of the given half size fills Fill of the screen.
     // FOV is horizontal, in degrees, as UE cameras use it.
@@ -42,11 +40,11 @@ namespace KWFlashlightBattery
 struct FKWFuseFacing
 {
     FVector Center = FVector::ZeroVector;
+    FVector RepairPoint = FVector::ZeroVector;
     FVector Front = FVector::ZeroVector;
     float HalfWidth = 0.f;
     float HalfHeight = 0.f;
     float HalfDepth = 0.f;
-    bool bTwoSided = false;
 };
 
 UCLASS()
