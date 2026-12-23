@@ -98,7 +98,7 @@ void SKWOverlay::Show(EKWScreen Screen)
                 .ColorAndOpacity_Lambda([this]
                 {
                     const float Fade = Owner.IsValid() ? Owner->GetGrabFade() : 1.f;
-                    return FSlateColor(FLinearColor(0.f, 0.f, 0.f, Fade));
+                    return FSlateColor(FLinearColor(0.06f, 0.06f, 0.065f, 0.68f * Fade));
                 })
             ]
         ];
@@ -138,12 +138,6 @@ int32 SKWOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry,
         Stops.Emplace(FVector2D(Width, 0.f), FLinearColor::Transparent);
         FSlateDrawElement::MakeGradient(Elements, Layer++, Geometry.ToPaintGeometry(),
             Stops, Orient_Vertical, ESlateDrawEffect::None);
-    }
-    if (Owner.IsValid() && Owner->GetScreen() == EKWScreen::Caught)
-    {
-        const float Fade = Owner->GetGrabFade();
-        FSlateDrawElement::MakeBox(Elements, Layer++, Geometry.ToPaintGeometry(), WhiteBrush(),
-            ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, Fade));
     }
     if (Owner.IsValid() && Owner->GetScreen() == EKWScreen::Playing)
     {

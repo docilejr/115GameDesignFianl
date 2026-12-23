@@ -45,6 +45,7 @@ public:
     void PreviewGrabInEditor();
 #endif
     void RestartLevelFromMenu();
+    void ReturnToTitleFromMenu();
     UFUNCTION(BlueprintCallable, Category = "Objectives")
     void PlayerEscaped();
     void TogglePauseMenu();

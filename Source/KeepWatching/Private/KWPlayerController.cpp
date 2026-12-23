@@ -393,6 +393,23 @@ void AKWPlayerController::RestartLevelFromMenu()
     UGameplayStatics::OpenLevel(this, Map);
 }
 
+void AKWPlayerController::ReturnToTitleFromMenu()
+{
+    if (Screen != EKWScreen::Paused && Screen != EKWScreen::Caught && Screen != EKWScreen::Escaped)
+    {
+        return;
+    }
+    Screen = EKWScreen::Restarting;
+    if (UKWGameInstance* Game = GetGameInstance<UKWGameInstance>())
+    {
+        Game->bRestarting = false;
+    }
+    SaveMasterVolume();
+    SetPause(false);
+    const FName Map(*UGameplayStatics::GetCurrentLevelName(this, true));
+    UGameplayStatics::OpenLevel(this, Map);
+}
+
 void AKWPlayerController::PlayerEscaped()
 {
     if (Overlay.IsValid() && Screen == EKWScreen::Playing && Interaction->HasRestoredPower())
@@ -444,8 +461,11 @@ UKWMenuWidget* AKWPlayerController::CreateMenuWidget()
     UKWMenuWidget* Widget = CreateWidget<UKWMenuWidget>(this, WidgetClass);
     if (Widget && Screen != EKWScreen::Paused)
     {
-        Widget->ShowResults(Run.Results(Screen == EKWScreen::Escaped, GetWorld()->GetTimeSeconds(),
-            Interaction->IsFlashlightPickedUp()));
+        const float Now = GetWorld()->GetTimeSeconds();
+        const float Elapsed = FMath::Max(0.f, Now - Run.StartTime);
+        const bool bFadeBackdrop = Screen != EKWScreen::Caught || !Grab.IsValid();
+        Widget->ShowResults(Run.Results(Screen == EKWScreen::Escaped, Now,
+            Interaction->IsFlashlightPickedUp()), Elapsed, bFadeBackdrop);
     }
     return Widget;
 }

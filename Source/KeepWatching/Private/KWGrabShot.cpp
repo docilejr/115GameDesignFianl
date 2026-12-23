@@ -212,7 +212,7 @@ float AKWPlayerController::GetGrabFade() const
 
 bool AKWPlayerController::GetGrabCamera(FMinimalViewInfo& View) const
 {
-    if (!Grab || Screen != EKWScreen::Grabbing)
+    if (!Grab || (Screen != EKWScreen::Grabbing && Screen != EKWScreen::Caught))
     {
         return false;
     }
