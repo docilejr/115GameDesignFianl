@@ -13,6 +13,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -47,6 +48,9 @@ AKWPlayerController::AKWPlayerController()
         TEXT("/Game/KeepWatchingArt/Audio/KW-wake.KW-wake"));
     OpeningWakeSound = WakeSound.Object;
     TitleWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/titles/WBP_TitleScreen.WBP_TitleScreen_C"));
+    static ConstructorHelpers::FObjectFinder<UFont> SettingsFont(
+        TEXT("/Game/Slate/Fonts/ChironSungHK-Medium_Font.ChironSungHK-Medium_Font"));
+    TitleSettingsFont = SettingsFont.Object;
     FlashlightWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Flashlight/WBP_FlashlightHUD.WBP_FlashlightHUD_C"));
     PauseWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Menus/WBP_PauseScreen.WBP_PauseScreen_C"));
     CaughtWidgetClass = FSoftClassPath(TEXT("/Game/KeepWatchingArt/Menus/WBP_CaughtScreen.WBP_CaughtScreen_C"));

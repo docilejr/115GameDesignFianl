@@ -8,6 +8,7 @@
 class ACharacter;
 class SKWOverlay;
 class UAnimSequence;
+class UFont;
 class USoundBase;
 class USoundCue;
 struct FMinimalViewInfo;
@@ -60,6 +61,7 @@ public:
     UKWLightingOutage* GetLightingManager() const { return LightingManager; }
     const UKWFuseInteraction& GetInteraction() const { return *Interaction; }
     UKWTitleWidget* GetOrCreateTitleWidget();
+    const UFont* GetTitleSettingsFont() const { return TitleSettingsFont; }
     UKWFlashlightWidget* GetOrCreateFlashlightWidget();
     UKWMenuWidget* CreateMenuWidget();
 
@@ -113,6 +115,9 @@ private:
 
     UPROPERTY(EditDefaultsOnly, Category = "UI")
     TSoftClassPtr<UKWTitleWidget> TitleWidgetClass;
+
+    UPROPERTY(EditDefaultsOnly, Category = "UI")
+    UFont* TitleSettingsFont = nullptr;
 
     UPROPERTY(Transient)
     UKWTitleWidget* TitleWidget = nullptr;

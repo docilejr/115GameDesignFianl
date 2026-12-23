@@ -6,6 +6,7 @@
 class AKWPlayerController;
 class SSlider;
 class SVerticalBox;
+struct FSlateFontInfo;
 enum class EKWScreen : uint8;
 
 class SKWOverlay : public SCompoundWidget
@@ -28,7 +29,7 @@ private:
     TSharedRef<SWidget> BuildTitle(bool bSettings);
     TSharedRef<SWidget> BuildMenu();
     TSharedRef<SWidget> BuildPrompt();
-    TSharedRef<SSlider> AddVolumeControl(SVerticalBox& Panel, int32 TextSize, float TopPadding);
+    TSharedRef<SSlider> AddVolumeControl(SVerticalBox& Panel, const FSlateFontInfo& Font, float TopPadding);
     FReply OnPrimary();
     FReply OnTitleSettings();
     FReply OnQuit();

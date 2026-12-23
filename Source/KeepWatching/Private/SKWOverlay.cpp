@@ -5,6 +5,7 @@
 #include "KWPlayerController.h"
 #include "KWTitleWidget.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "Engine/World.h"
@@ -43,9 +44,14 @@ namespace
         return FSlateFontInfo(Face, Size, TEXT("Regular"));
     }
 
+    TSharedRef<STextBlock> Label(const FText& Text, const FSlateFontInfo& Font, FLinearColor Color)
+    {
+        return SNew(STextBlock).Text(Text).Font(Font).ColorAndOpacity(Color);
+    }
+
     TSharedRef<STextBlock> Label(const FText& Text, int32 Size, FLinearColor Color)
     {
-        return SNew(STextBlock).Text(Text).Font(UIFont(Size)).ColorAndOpacity(Color);
+        return Label(Text, UIFont(Size), Color);
     }
 
     const FSlateBrush* WhiteBrush()
@@ -64,10 +70,11 @@ namespace
         return Style;
     }
 
-    TSharedRef<SButton> TitleButton(const FText& Text, const FOnClicked& OnClicked, FLinearColor Color = Paper)
+    TSharedRef<SButton> TitleButton(const FText& Text, const FOnClicked& OnClicked,
+        FLinearColor Color = Paper, const FSlateFontInfo& Font = UIFont(28))
     {
         return SNew(SButton).ButtonStyle(&TitleButtonStyle()).ContentPadding(FMargin(19, 7))
-            .HAlign(HAlign_Left).OnClicked(OnClicked)[Label(Text, 28, Color)];
+            .HAlign(HAlign_Left).OnClicked(OnClicked)[Label(Text, Font, Color)];
     }
 }
 
@@ -274,16 +281,20 @@ TSharedRef<SWidget> SKWOverlay::BuildTitle(bool bSettings)
     TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox);
     if (bSettings)
     {
+        const UFont* Medium = Owner.IsValid() ? Owner->GetTitleSettingsFont() : nullptr;
+        const FSlateFontInfo HeadingFont = Medium ? FSlateFontInfo(Medium, 28) : UIFont(28);
+        const FSlateFontInfo VolumeFont = Medium ? FSlateFontInfo(Medium, 21) : UIFont(21);
         Panel->AddSlot().AutoHeight()
         [
-            Label(LOCTEXT("Settings", "設定"), 28, Amber)
+            Label(LOCTEXT("Settings", "設定"), HeadingFont, Amber)
         ];
-        const TSharedRef<SSlider> Slider = AddVolumeControl(*Panel, 21, 16);
+        const TSharedRef<SSlider> Slider = AddVolumeControl(*Panel, VolumeFont, 16);
         Slider->SetRequiresControllerLock(false);
         Primary = Slider;
         Panel->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
         [
-            TitleButton(LOCTEXT("Back", "返回"), FOnClicked::CreateSP(this, &SKWOverlay::OnTitleSettings))
+            TitleButton(LOCTEXT("Back", "返回"), FOnClicked::CreateSP(this, &SKWOverlay::OnTitleSettings),
+                Paper, HeadingFont)
         ];
     }
     else
@@ -337,15 +348,15 @@ TSharedRef<SWidget> SKWOverlay::BuildMenu()
     return SNullWidget::NullWidget;
 }
 
-TSharedRef<SSlider> SKWOverlay::AddVolumeControl(SVerticalBox& Panel, int32 TextSize, float TopPadding)
+TSharedRef<SSlider> SKWOverlay::AddVolumeControl(SVerticalBox& Panel, const FSlateFontInfo& Font, float TopPadding)
 {
     Panel.AddSlot().AutoHeight().Padding(0, TopPadding, 0, 3)
     [
         SNew(SHorizontalBox)
-        + SHorizontalBox::Slot().FillWidth(1)[Label(LOCTEXT("Volume", "主音量"), TextSize, Paper)]
+        + SHorizontalBox::Slot().FillWidth(1)[Label(LOCTEXT("Volume", "主音量"), Font, Paper)]
         + SHorizontalBox::Slot().AutoWidth()
         [
-            SNew(STextBlock).Font(UIFont(TextSize)).ColorAndOpacity(Muted)
+            SNew(STextBlock).Font(Font).ColorAndOpacity(Muted)
             .Text_Lambda([this] { return FText::AsPercent(Owner.IsValid() ? Owner->GetMasterVolume() : 0.f); })
         ]
     ];
