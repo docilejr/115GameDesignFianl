@@ -18843,6 +18843,22 @@
 			"Type": "DebugNonUFS"
 		},
 		{
+			"Path": "$(ProjectDir)/Content/Slate/Fonts/ChironSungHK-Bold.uasset",
+			"Type": "UFS"
+		},
+		{
+			"Path": "$(ProjectDir)/Content/Slate/Fonts/ChironSungHK-Bold_Font.uasset",
+			"Type": "UFS"
+		},
+		{
+			"Path": "$(ProjectDir)/Content/Slate/Fonts/ChironSungHK-Medium.uasset",
+			"Type": "UFS"
+		},
+		{
+			"Path": "$(ProjectDir)/Content/Slate/Fonts/ChironSungHK-Medium_Font.uasset",
+			"Type": "UFS"
+		},
+		{
 			"Path": "$(ProjectDir)/Content/Slate/Fonts/KeepWatchingUI.otf",
 			"Type": "UFS"
 		},

@@ -22,6 +22,10 @@
 #include "Components/SizeBoxSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Engine/Blueprint.h"
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -156,7 +160,8 @@ void UKWMenuWidget::ApplyIntroAnimation(float Alpha)
 
 TSharedPtr<SWidget> UKWMenuWidget::GetPrimaryFocusWidget() const
 {
-    UButton* Primary = ResumeButton ? ResumeButton : RestartButton;
+    UButton* Primary = ResumeButton ? ResumeButton :
+        (!ResultImage && MainMenuButton ? MainMenuButton : RestartButton);
     return Primary ? Primary->GetCachedWidget() : nullptr;
 }
 
@@ -485,5 +490,110 @@ bool UKWMenuWidget::CreateOrUpdateResultBlueprints()
         TEXT("/Game/KeepWatchingArt/Menus/WBP_EscapeScreen"), TEXT("WBP_EscapeScreen"),
         WinTexture, UIFont, AchievementsClass, true);
     return bLossOk && bWinOk;
+}
+
+bool UKWMenuWidget::UpdatePauseAndGhostBlueprints()
+{
+    bool bPauseOk = false;
+    if (UWidgetBlueprint* PauseBP = LoadObject<UWidgetBlueprint>(
+        nullptr, TEXT("/Game/KeepWatchingArt/Menus/WBP_PauseScreen.WBP_PauseScreen")))
+    {
+        if (UWidgetTree* Tree = PauseBP->WidgetTree)
+        {
+            UButton* TopButton = Cast<UButton>(Tree->FindWidget(TEXT("ResumeButton")));
+            if (!TopButton)
+            {
+                TopButton = Cast<UButton>(Tree->FindWidget(TEXT("MainMenuButton")));
+            }
+            if (TopButton)
+            {
+                if (TopButton->GetFName() != TEXT("MainMenuButton"))
+                {
+                    TopButton->Rename(TEXT("MainMenuButton"), Tree, REN_DontCreateRedirectors | REN_NonTransactional);
+                }
+                TopButton->bIsVariable = true;
+                if (UTextBlock* Label = Cast<UTextBlock>(TopButton->GetContent()))
+                {
+                    if (Label->GetFName() != TEXT("MainMenuButtonLabel"))
+                    {
+                        Label->Rename(TEXT("MainMenuButtonLabel"), Tree, REN_DontCreateRedirectors | REN_NonTransactional);
+                    }
+                    Label->SetText(FText::FromString(TEXT("\u56DE\u5230\u4E3B\u756B\u9762")));
+                }
+                PauseBP->MarkPackageDirty();
+                FKismetEditorUtilities::CompileBlueprint(PauseBP);
+                UPackage* Package = PauseBP->GetOutermost();
+                const FString FilePath = FPackageName::LongPackageNameToFilename(
+                    Package->GetName(), FPackageName::GetAssetPackageExtension());
+                bPauseOk = UPackage::SavePackage(Package, PauseBP, RF_Public | RF_Standalone, *FilePath);
+            }
+        }
+    }
+
+    bool bGhostOk = false;
+    if (UBlueprint* GhostBP = LoadObject<UBlueprint>(
+        nullptr, TEXT("/Game/GhostAI/BP_GhostCharacter.BP_GhostCharacter")))
+    {
+        bool bRemoved = false;
+        for (UEdGraph* Graph : GhostBP->UbergraphPages)
+        {
+            if (!Graph)
+            {
+                continue;
+            }
+            TArray<UEdGraphNode*> NodesToRemove;
+            for (UEdGraphNode* Node : Graph->Nodes)
+            {
+                if (!Node)
+                {
+                    continue;
+                }
+                UEdGraphPin* InStringPin = Node->FindPin(TEXT("InString"));
+                if (InStringPin && InStringPin->DefaultValue.Equals(TEXT("Game Over"), ESearchCase::IgnoreCase))
+                {
+                    UEdGraphPin* ExecPin = Node->FindPin(TEXT("execute"));
+                    UEdGraphPin* ThenPin = Node->FindPin(TEXT("then"));
+                    if (ExecPin && ThenPin)
+                    {
+                        TArray<UEdGraphPin*> Sources = ExecPin->LinkedTo;
+                        TArray<UEdGraphPin*> Targets = ThenPin->LinkedTo;
+                        Node->BreakAllNodeLinks();
+                        for (UEdGraphPin* Source : Sources)
+                        {
+                            for (UEdGraphPin* Target : Targets)
+                            {
+                                Source->MakeLinkTo(Target);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        Node->BreakAllNodeLinks();
+                    }
+                    NodesToRemove.Add(Node);
+                }
+            }
+            for (UEdGraphNode* Node : NodesToRemove)
+            {
+                Graph->RemoveNode(Node);
+                bRemoved = true;
+            }
+        }
+        if (bRemoved)
+        {
+            GhostBP->MarkPackageDirty();
+            FKismetEditorUtilities::CompileBlueprint(GhostBP);
+            UPackage* Package = GhostBP->GetOutermost();
+            const FString FilePath = FPackageName::LongPackageNameToFilename(
+                Package->GetName(), FPackageName::GetAssetPackageExtension());
+            bGhostOk = UPackage::SavePackage(Package, GhostBP, RF_Public | RF_Standalone, *FilePath);
+        }
+        else
+        {
+            bGhostOk = true;
+        }
+    }
+
+    return bPauseOk && bGhostOk;
 }
 #endif

@@ -34,6 +34,9 @@ public:
 #if WITH_EDITOR
     UFUNCTION(BlueprintCallable, Category = "KeepWatching|Editor")
     static bool CreateOrUpdateResultBlueprints();
+
+    UFUNCTION(BlueprintCallable, Category = "KeepWatching|Editor")
+    static bool UpdatePauseAndGhostBlueprints();
 #endif
 
 protected:

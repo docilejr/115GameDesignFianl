@@ -313,6 +313,18 @@ TSharedRef<SWidget> SKWOverlay::BuildTitle(bool bSettings)
         ];
     }
 
+    if (bSettings)
+    {
+        return SNew(SOverlay)
+            + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(56, 28, 24, 28)
+            [
+                SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+                [
+                    SNew(SBox).WidthOverride(244)[Panel]
+                ]
+            ];
+    }
+
     return SNew(SOverlay)
         + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(56, 28, 24, 28)
         [

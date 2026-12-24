@@ -47,11 +47,11 @@ bool FKWMenuWidgetTest::RunTest(const FString& Parameters)
         UButton* Resume = Cast<UButton>(Menu->GetWidgetFromName(TEXT("ResumeButton")));
         UButton* MainMenu = Cast<UButton>(Menu->GetWidgetFromName(TEXT("MainMenuButton")));
         TestTrue(TEXT("Restart is wired"), Restart && Restart->OnClicked.IsBound());
-        TestTrue(TEXT("Only pause offers resume"), bPause ? Resume && Resume->OnClicked.IsBound() : !Resume);
-        TestTrue(TEXT("End screens offer return to main menu"),
-            bPause ? !MainMenu : (MainMenu && MainMenu->OnClicked.IsBound()));
+        TestNull(TEXT("Menus do not use a resume button"), Resume);
+        TestTrue(TEXT("Pause and end screens offer return to main menu"),
+            MainMenu && MainMenu->OnClicked.IsBound());
 
-        UButton* Primary = bPause ? Resume : Restart;
+        UButton* Primary = bPause ? MainMenu : Restart;
         TestTrue(TEXT("Keyboard focus starts on the primary button"), Primary &&
             Menu->GetPrimaryFocusWidget().IsValid() && Menu->GetPrimaryFocusWidget() == Primary->GetCachedWidget());
 
